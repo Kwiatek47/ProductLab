@@ -50,7 +50,7 @@ Business Case is not a separate mode. Its questions overlap with the other modes
 | F7 | Session evaluation | Score with feedback after the session. |
 | F8 | History and progress | Saved tasks, boards, conversations and results. Progress view. |
 
-Each feature gets its own spec in [specs/](specs/README.md) before implementation.
+Detailed functional and non-functional requirements are in [requirements.md](requirements.md). Each feature gets its own spec in [specs/](specs/README.md) before implementation.
 
 ## Product rules
 

@@ -11,6 +11,7 @@ The two files below load in every session. They are the source of truth. Do not 
 
 Read the other documents when you need them:
 
+- `docs/requirements.md`: functional (FR) and non-functional (NFR) requirements.
 - `docs/api.md`: REST and WebSocket contracts.
 - `docs/specs/README.md`: how to write specs. Template: `docs/specs/_template.md`.
 - `docs/plans/README.md`: how to write implementation plans.
