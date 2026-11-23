@@ -34,7 +34,7 @@ docs/         product, architecture, API, specs, plans
 - The web client talks to the API server in two ways: REST for resources and WebSocket for the live session.
 - The API server is a single NestJS instance. Only the API server talks to PostgreSQL, Redis, OpenAI and ElevenLabs.
 - PostgreSQL stores all permanent data. Redis stores login sessions, cache and the state of live sessions.
-- The author draws the diagrams in draw.io.
+- Diagrams: [diagrams/productlab.drawio](diagrams/productlab.drawio). Open it in draw.io (app.diagrams.net). It has 3 diagrams: high-level system design, backend server (core) and agent harness (core).
 
 ## Backend modules (plan)
 
