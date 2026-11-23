@@ -15,6 +15,9 @@ Status on 2026-11-23: the repository has no application code yet. Sections marke
 | CI/CD | GitHub Actions, Docker |
 | LLM | OpenAI API |
 | Voice | ElevenLabs (speech to text and text to speech) |
+| Frontend build | Vite (added 2026-11-23, needed to build React) |
+| Package manager | pnpm with workspaces, no extra monorepo tool |
+| Tests | Jest for `api`, Vitest for `web` |
 
 Do not add technology outside this table without the author's approval. The stack is part of the registered project topic.
 
@@ -34,6 +37,7 @@ docs/         product, architecture, API, specs, plans
 - The web client talks to the API server in two ways: REST for resources and WebSocket for the live session.
 - The API server is a single NestJS instance. Only the API server talks to PostgreSQL, Redis, OpenAI and ElevenLabs.
 - PostgreSQL stores all permanent data. Redis stores login sessions, cache and the state of live sessions.
+- Everything runs in Docker: `web`, `api`, PostgreSQL and Redis. One `docker compose up` starts the whole app locally.
 - Diagrams: [diagrams/productlab.drawio](diagrams/productlab.drawio). Open it in draw.io (app.diagrams.net). It has 3 diagrams: high-level system design, backend server (core) and agent harness (core).
 
 ## Backend modules (plan)
@@ -162,6 +166,14 @@ Redis and PostgreSQL never talk to each other directly. The API server moves dat
 7. Messages and live notes go to PostgreSQL immediately. The board goes to PostgreSQL as described in "Redis".
 8. After the session, the evaluation runs in the background and saves the result in PostgreSQL.
 
+## CI/CD
+
+- CI runs on GitHub Actions on every push and pull request: lint, typecheck, tests and Docker image build.
+- Integration tests use real PostgreSQL and Redis as service containers in GitHub Actions.
+- CD runs on every change to `main`: the Docker images are pushed to GitHub Container Registry.
+- The deploy step is added after the deployment target is chosen.
+- Out of scope: Kubernetes and several environments.
+
 ## Fixed rules
 
 - OpenAI and ElevenLabs keys exist only in `api`. The browser never receives them.
@@ -188,8 +200,6 @@ The core runs one API instance. These interfaces allow a later change without to
 
 The author decides these. Do not assume an answer. Record the decision in this file.
 
-- Package manager and monorepo tool.
 - OpenAI and ElevenLabs models.
-- Test frameworks for `web` and `api`.
 - Deployment target.
 - Does the evaluator see the interviewer's live notes? Proposal: no, so the result is independent. Downside: a live note may praise something the result later criticises.
