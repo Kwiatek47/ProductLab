@@ -1,53 +1,53 @@
-# NNN: Nazwa funkcji
+# NNN: Feature name
 
 - Status: `draft`
-- Data: RRRR-MM-DD
-- Funkcje z [product.md](../product.md): F?
+- Date: YYYY-MM-DD
+- Features from [product.md](../product.md): F?
 
-## Cel
+## Goal
 
-Jedno lub dwa zdania: jaki problem użytkownika rozwiązuje ta funkcja.
+One or two sentences: which user problem this feature solves.
 
-## Zakres
+## Scope
 
-Co wchodzi w tę specyfikację.
+What this spec covers.
 
-## Poza zakresem
+## Out of scope
 
-Co świadomie nie wchodzi w tę specyfikację.
+What this spec deliberately does not cover.
 
-## Scenariusze użytkownika
+## User stories
 
-1. Jako [rola] chcę [akcja], aby [efekt].
+1. As a [role] I want [action] so that [result].
 
-## Wymagania funkcjonalne
+## Functional requirements
 
-- W1:
-- W2:
+- R1:
+- R2:
 
-## Kontrakty
+## Contracts
 
-Wypełnij tylko sekcje, których funkcja dotyczy. Usuń pozostałe.
+Fill in only the sections this feature needs. Delete the others. Start from [api.md](../api.md).
 
-### Model danych
+### Data model
 
 ### REST API
 
-### Zdarzenia WebSocket
+### WebSocket events
 
-### Wywołania zewnętrzne (OpenAI, ElevenLabs)
+### External calls (OpenAI, ElevenLabs)
 
-## Przypadki brzegowe i błędy
+## Edge cases and errors
 
 -
 
-## Kryteria akceptacji
+## Acceptance criteria
 
-Każde kryterium jest sprawdzalne testem lub konkretnym krokiem ręcznym.
+Every criterion is checkable by a test or by a concrete manual step.
 
-- [ ] K1:
-- [ ] K2:
+- [ ] A1:
+- [ ] A2:
 
-## Otwarte pytania
+## Open questions
 
 -

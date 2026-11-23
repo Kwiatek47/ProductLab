@@ -1,0 +1,129 @@
+# ProductLab: API
+
+Initial contracts for REST and WebSocket. Status on 2026-11-23: draft, no code yet. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+
+REST handles resources. WebSocket handles only the live session.
+
+## Common rules
+
+- All REST paths start with `/api`. Bodies are JSON.
+- After login the browser gets a cookie with `httpOnly`, `Secure` and `SameSite=Lax`. JavaScript cannot read it.
+- Every input is validated before any action. Fields that are not in the contract are rejected.
+- Every error has the same format:
+
+```json
+{
+  "statusCode": 400,
+  "error": "Bad Request",
+  "message": "Validation failed",
+  "details": [{ "field": "email", "message": "must be an email" }]
+}
+```
+
+- Lists are paginated with `?page=1&limit=20`. The response is `{ items, total, page, limit }`.
+
+## REST API
+
+### Account
+
+| Method | Path | What it does | Codes |
+|---|---|---|---|
+| POST | `/api/auth/register` | Register: email, password, display name | 201, 400, 409 email taken |
+| POST | `/api/auth/login` | Log in, set the cookie | 200, 400, 401 wrong credentials |
+| POST | `/api/auth/logout` | Log out, delete the login session | 204 |
+| GET | `/api/auth/me` | Current user | 200, 401 |
+| PUT | `/api/users/me` | Update profile: display name, default conversation language | 200, 400, 401 |
+| DELETE | `/api/users/me` | Delete the account and all its data | 204, 401 |
+
+### Catalog
+
+| Method | Path | What it does | Codes |
+|---|---|---|---|
+| GET | `/api/modes` | Modes with phases and levels, for the session form | 200 |
+| GET | `/api/tasks` | Task list, filters `mode`, `level`, `archived` | 200, 401, 403 |
+| POST | `/api/tasks` | Create a task | 201, 400, 401, 403 |
+| PUT | `/api/tasks/:id` | Update a task | 200, 400, 401, 403, 404 |
+| DELETE | `/api/tasks/:id` | Archive a task. It is not deleted. | 204, 401, 403, 404 |
+
+All `/api/tasks` operations need the `ADMIN` role. A regular user does not choose a task. The system picks one when it creates a session.
+
+### Sessions and results
+
+| Method | Path | What it does | Codes |
+|---|---|---|---|
+| POST | `/api/sessions` | Create a session: mode, level, language, live notes on or off. Picks a task. | 201, 400, 401, 409 active session exists |
+| GET | `/api/sessions` | Own session history, filter `status` | 200, 401 |
+| GET | `/api/sessions/:id` | Details: task, phases, boards, conversation, requirements, live notes | 200, 401, 404 |
+| DELETE | `/api/sessions/:id` | Delete a session from the history | 204, 401, 404, 409 session in progress |
+| GET | `/api/sessions/:id/evaluation` | Session result | 200, 401, 404 no result |
+| POST | `/api/sessions/:id/evaluation` | Retry a failed evaluation | 202, 401, 404, 409 wrong status |
+| GET | `/api/progress` | Progress statistics of the current user | 200, 401 |
+
+A session of another user returns 404, not 403. Nobody can check whether a session id exists.
+
+### HTTP codes
+
+| Code | When |
+|---|---|
+| 200 OK | Successful read or update |
+| 201 Created | Resource created |
+| 202 Accepted | Work accepted to run in the background |
+| 204 No Content | Successful delete or logout |
+| 400 Bad Request | Invalid input |
+| 401 Unauthorized | Not logged in |
+| 403 Forbidden | Missing permission, for example no `ADMIN` role |
+| 404 Not Found | Resource does not exist or belongs to another user |
+| 409 Conflict | State conflict: email taken, second active session, deleting a session in progress |
+| 429 Too Many Requests | Rate limit exceeded, for example on login |
+| 500 Internal Server Error | Unexpected server error |
+
+## WebSocket API
+
+Library: Socket.IO. NestJS supports it directly. Reconnection and delivery acknowledgements are built in.
+
+- The connection uses the same login cookie as REST. There is no separate login.
+- Every client event gets an acknowledgement: `{ ok: true, data? }` or `{ ok: false, error: { code, message } }`.
+- Payloads are validated with the same rules as REST.
+
+### Client to server
+
+| Event | Payload | What it does |
+|---|---|---|
+| `session:join` | `sessionId` | Joins the session. The acknowledgement contains the full state. Also used to resume after a page refresh. |
+| `session:start` | none | Starts the conversation. Only allowed in status `CREATED`. |
+| `board:update` | `phaseId`, `version`, `nodes`, `edges` | Full board state, sent 0.5 seconds after the last change. An older version is rejected. |
+| `message:send` | `text` (1 to 2000 characters) | Text message |
+| `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
+| `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
+| `session:end` | none | The user ends the session |
+
+The server detects silence and timers itself. The client does not send them.
+
+### Server to client
+
+| Event | Payload | Purpose |
+|---|---|---|
+| `session:state` | full session state | After joining and after reconnecting |
+| `message:new` | `id`, `role` (`USER` or `AGENT`), `text`, `createdAt` | New message, including the text of the user's recording |
+| `agent:thinking` | `active` (true or false) | "Agent is thinking" indicator |
+| `agent:audio` | `messageId`, `audio` | Agent voice to play |
+| `observation:new` | `criterion`, `sentiment`, `text` | Live note for the panel |
+| `requirement:new` | `id`, `text` | New requirement for the list next to the board |
+| `phase:proposed` | `nextPhase` | The agent proposes the next phase |
+| `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
+| `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends |
+| `session:status` | `status` | Status change, for example `EVALUATING` or `COMPLETED` |
+| `error` | `code`, `message` | Error not linked to a specific client event |
+
+## Course grading coverage
+
+| Criterion | Points | Covered by |
+|---|---|---|
+| GET, POST, PUT, DELETE | 3 | Account, tasks, sessions. `PUT /api/users/me`, `PUT /api/tasks/:id`. |
+| HTTP codes | 3 | 11 codes, see "HTTP codes" |
+| Authentication and authorization | 3 | Login cookie, `ADMIN` role, access only to own sessions |
+| Protection against basic attacks | 3 | Input validation, Prisma parameterized queries, `httpOnly` cookie, rate limit |
+| Caching | 3 | `GET /api/modes`, `GET /api/tasks`, `GET /api/progress` |
+| Dynamic updates without page reload | 2 | WebSocket API |
+| User feedback | 2 | One error format, `agent:thinking`, `timer:warning`, `session:status` |
+| View update after data changes | 3 | Server events update the session screen. Status changes update history and result views. |

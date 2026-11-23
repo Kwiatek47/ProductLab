@@ -5,8 +5,8 @@ paths:
 
 # Frontend (`apps/web`)
 
-- Whiteboard buduj tylko na React Flow. Nie dodawaj innej biblioteki do diagramów ani canvasu.
-- Style pisz tylko w Tailwind CSS. Nie dodawaj CSS-in-JS ani biblioteki komponentów bez zgody autora.
-- Nie umieszczaj kluczy API w kodzie frontendu ani w jego zmiennych środowiskowych. Wszystko, co trafia do bundla, jest publiczne.
-- `web` rozmawia tylko z `api`. Nie łączy się z PostgreSQL ani Redis.
-- Typy danych wymienianych z `api` (odpowiedzi HTTP, zdarzenia WebSocket) muszą być zgodne z kontraktami ze specyfikacji w `docs/specs/`.
+- Build the whiteboard only with React Flow. Do not add another diagram or canvas library.
+- Write styles only with Tailwind CSS. Do not add CSS-in-JS or a component library without the author's approval.
+- Never put API keys in frontend code or in its environment variables. Everything in the bundle is public.
+- `web` talks only to `api`. It never connects to PostgreSQL or Redis.
+- Types for data exchanged with `api` (HTTP responses, WebSocket events) must match `docs/api.md` and the specs in `docs/specs/`.

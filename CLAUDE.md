@@ -1,49 +1,50 @@
 # ProductLab
 
-Platforma internetowa do przygotowania się do rozmów rekrutacyjnych. Użytkownik rozwiązuje zadanie na whiteboardzie, a agent AI prowadzi rozmowę i ocenia sesję. Projekt zaliczeniowy z przedmiotu Programowanie w Internecie. Autor i jedyny decydent: Antoni Kwiatek.
+A web platform for practising job interviews. The user solves a task on a whiteboard, and an AI agent runs the interview and scores the session. Course project for Internet Programming. Author and only decision maker: Antoni Kwiatek.
 
-## Kontekst
+## Context
 
-Dwa poniższe pliki ładują się w każdej sesji. Są źródłem prawdy. Nie powtarzaj ich treści w tym pliku.
+The two files below load in every session. They are the source of truth. Do not repeat their content in this file.
 
-- Co budujemy: @docs/product.md
-- Jak budujemy: @docs/architecture.md
+- What we build: @docs/product.md
+- How we build it: @docs/architecture.md
 
-Pozostałe dokumenty czytaj wtedy, gdy są potrzebne:
+Read the other documents when you need them:
 
-- `docs/specs/README.md`: zasady pisania specyfikacji. Szablon: `docs/specs/_template.md`.
-- `docs/plans/README.md`: zasady pisania planów implementacji.
-- `.claude/README.md`: opis konfiguracji Claude Code w tym repozytorium.
+- `docs/api.md`: REST and WebSocket contracts.
+- `docs/specs/README.md`: how to write specs. Template: `docs/specs/_template.md`.
+- `docs/plans/README.md`: how to write implementation plans.
+- `.claude/README.md`: how Claude Code is configured in this repository.
 
-## Polecenia
+## Commands
 
-Kod aplikacji jeszcze nie istnieje, więc nie ma poleceń. Nie zgaduj ich. Po scaffoldingu `apps/web` i `apps/api` wpisz tu dokładne polecenia i usuń to zdanie.
+The application code does not exist yet, so there are no commands. Do not guess them. After scaffolding `apps/web` and `apps/api`, write the exact commands here and delete this paragraph.
 
-| Cel | Polecenie |
+| Purpose | Command |
 |---|---|
-| Instalacja zależności | do uzupełnienia |
-| Uruchomienie lokalne (web, api, baza) | do uzupełnienia |
-| Testy | do uzupełnienia |
-| Pojedynczy test | do uzupełnienia |
-| Typecheck | do uzupełnienia |
-| Lint | do uzupełnienia |
-| Migracja Prisma | do uzupełnienia |
+| Install dependencies | to be added |
+| Run locally (web, api, databases) | to be added |
+| Tests | to be added |
+| Single test | to be added |
+| Typecheck | to be added |
+| Lint | to be added |
+| Prisma migration | to be added |
 
-## Sposób pracy
+## How to work
 
-1. Nie implementuj funkcji, która nie ma specyfikacji o statusie `approved` w `docs/specs/`. Najpierw napisz specyfikację według `docs/specs/README.md`. Poprawki błędów i zmiany konfiguracji nie wymagają specyfikacji.
-2. Specyfikacje zapisuj tylko w `docs/specs/`, a plany tylko w `docs/plans/`. Dotyczy to także sytuacji, gdy skill lub plugin proponuje inną lokalizację.
-3. Punkty z sekcji "Otwarte decyzje" w `docs/product.md` i `docs/architecture.md` rozstrzyga autor. Zapytaj go. Po decyzji usuń punkt z listy i zapisz wynik w tym samym pliku.
-4. Po każdej zmianie w kodzie uruchom testy, typecheck i lint dla zmienionej aplikacji. Pokaż wynik. Nie zgłaszaj pracy jako gotowej bez tego wyniku.
-5. Gdy kod zaczyna różnić się od `docs/architecture.md`, popraw dokument w tej samej zmianie.
+1. Do not implement a feature without a spec with status `approved` in `docs/specs/`. Write the spec first, following `docs/specs/README.md`. Bug fixes and configuration changes do not need a spec.
+2. Save specs only in `docs/specs/` and plans only in `docs/plans/`. This applies even when a skill or plugin suggests another location.
+3. The author decides the items in "Open product decisions" (`docs/product.md`) and "Open technical decisions" (`docs/architecture.md`). Ask the author. After the decision, remove the item from the list and record the result in the same file.
+4. After every code change, run the tests, typecheck and lint for the changed app. Show the output. Do not report work as done without it.
+5. When the code starts to differ from `docs/architecture.md` or `docs/api.md`, fix the document in the same change.
 
-## Konwencje
+## Conventions
 
-- Kod, identyfikatory, komentarze i commity są po angielsku. Dokumenty w `docs/` są po polsku.
-- TypeScript działa w trybie `strict`. Nie używaj `any`.
-- Commity mają format Conventional Commits, na przykład `feat(api): add session gateway`.
-- Reguły dla `apps/web` i `apps/api` są w `.claude/rules/`. Ładują się same przy pracy z plikami z tych katalogów.
+- Code, identifiers, comments, commit messages and all documentation are in English. Write documentation in plain English with short sentences.
+- TypeScript runs in `strict` mode. Do not use `any`.
+- Commit messages follow Conventional Commits, for example `feat(api): add session gateway`.
+- Rules for `apps/web` and `apps/api` are in `.claude/rules/`. They load automatically when you work with files in those folders.
 
-## Utrzymanie tego pliku
+## Maintaining this file
 
-Ten plik ma mieć mniej niż 200 linii. Dopisuj tu tylko to, czego nie widać w kodzie. Gdy autor poprawia to samo zachowanie drugi raz, dopisz regułę: ogólną tutaj, a dotyczącą jednego katalogu w `.claude/rules/`.
+Keep this file under 200 lines. Add only what the code does not show. When the author corrects the same behaviour a second time, add a rule: a general one here, a folder-specific one in `.claude/rules/`.

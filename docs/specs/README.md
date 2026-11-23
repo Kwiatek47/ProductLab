@@ -1,36 +1,36 @@
-# Specyfikacje
+# Specs
 
-Każda funkcja ma specyfikację przed implementacją. Specyfikacja mówi, CO ma powstać i jak sprawdzić, że działa. Plan implementacji mówi, JAK to zbudować, i leży w [../plans/](../plans/).
+Every feature has a spec before implementation. A spec says WHAT to build and how to check that it works. An implementation plan says HOW to build it and lives in [../plans/](../plans/).
 
-## Zasady
+## Rules
 
-1. Jedna funkcja to jeden plik: `docs/specs/NNN-krotka-nazwa.md`. `NNN` to kolejny numer od `001`. Nazwa jest po angielsku, małymi literami, z myślnikami. Przykład: `001-auth.md`.
-2. Nowy plik powstaje jako kopia [_template.md](_template.md).
-3. Plan implementacji ma ten sam numer i nazwę: `docs/plans/NNN-krotka-nazwa.md`.
-4. Kryteria akceptacji muszą być sprawdzalne testem lub konkretnym krokiem ręcznym.
-5. Specyfikacja nie zawiera kodu. Może zawierać kontrakty: endpointy, zdarzenia WebSocket, modele danych.
-6. Pytania bez odpowiedzi trafiają do sekcji "Otwarte pytania". Implementacja nie zaczyna się, dopóki ta sekcja nie jest pusta.
-7. Decyzja, która dotyczy całego projektu, trafia także do [../product.md](../product.md) lub [../architecture.md](../architecture.md).
+1. One feature, one file: `docs/specs/NNN-short-name.md`. `NNN` is the next number, starting at `001`. The name is lowercase with hyphens. Example: `001-auth.md`.
+2. A new file starts as a copy of [_template.md](_template.md).
+3. The implementation plan has the same number and name: `docs/plans/NNN-short-name.md`.
+4. Every acceptance criterion must be checkable by a test or by a concrete manual step.
+5. A spec contains no code. It may contain contracts: endpoints, WebSocket events, data models. Start from [../api.md](../api.md). If the spec changes a contract, update `api.md` in the same change.
+6. Unanswered questions go to the "Open questions" section. Implementation does not start while that section has items.
+7. A decision that affects the whole project also goes to [../product.md](../product.md) or [../architecture.md](../architecture.md).
 
-## Statusy
+## Statuses
 
-| Status | Znaczenie |
+| Status | Meaning |
 |---|---|
-| `draft` | W trakcie pisania. Nie implementować. |
-| `approved` | Zatwierdzona przez autora projektu. Można planować i implementować. |
-| `implemented` | Kod spełnia wszystkie kryteria akceptacji. |
+| `draft` | Being written. Do not implement. |
+| `approved` | Approved by the project author. Can be planned and implemented. |
+| `implemented` | The code meets all acceptance criteria. |
 
-Status zmienia na `approved` tylko autor projektu.
+Only the project author changes the status to `approved`.
 
-## Kolejność pracy
+## Order of work
 
-1. Specyfikacja (`draft`), pytania do autora, zatwierdzenie (`approved`).
-2. Plan implementacji w `docs/plans/`.
-3. Implementacja małymi krokami, z testami.
-4. Weryfikacja każdego kryterium akceptacji. Zmiana statusu na `implemented`.
+1. Spec (`draft`), questions to the author, approval (`approved`).
+2. Implementation plan in `docs/plans/`.
+3. Implementation in small steps, with tests.
+4. Check of every acceptance criterion. Status change to `implemented`.
 
-## Lista specyfikacji
+## Spec list
 
-| Nr | Funkcja | Status |
+| No. | Feature | Status |
 |---|---|---|
 | | | |

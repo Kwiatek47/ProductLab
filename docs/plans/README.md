@@ -1,7 +1,7 @@
-# Plany implementacji
+# Implementation plans
 
-Plan opisuje, JAK zbudować funkcję z zatwierdzonej specyfikacji.
+A plan says HOW to build a feature from an approved spec.
 
-- Jeden plan na jedną specyfikację: `docs/plans/NNN-krotka-nazwa.md`, z tym samym numerem i nazwą co plik w [../specs/](../specs/README.md).
-- Plan powstaje dopiero dla specyfikacji o statusie `approved`.
-- Plan dzieli pracę na małe kroki. Każdy krok podaje pliki do zmiany i sposób weryfikacji (test lub polecenie).
+- One plan per spec: `docs/plans/NNN-short-name.md`, with the same number and name as the file in [../specs/](../specs/README.md).
+- A plan is written only for a spec with status `approved`.
+- A plan splits the work into small steps. Each step lists the files to change and how to check it (a test or a command).

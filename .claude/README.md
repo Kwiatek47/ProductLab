@@ -1,46 +1,53 @@
-# Konfiguracja Claude Code
+# Claude Code configuration
 
-Ten plik jest dla ludzi. Claude Code nie ładuje go automatycznie.
+This file is for people. Claude Code does not load it automatically.
 
-Zasady zostały sprawdzone w oficjalnej dokumentacji (code.claude.com/docs) dnia 2026-11-23.
+The rules below were checked against the official documentation (code.claude.com/docs) on 2026-11-23.
 
-## Co gdzie leży
+## What lives where
 
-| Ścieżka | Rola | Kiedy się ładuje |
+| Path | Role | When it loads |
 |---|---|---|
-| `CLAUDE.md` (katalog główny) | Kontekst projektu i zasady pracy. | W każdej sesji. |
-| `docs/product.md`, `docs/architecture.md` | Opis produktu i architektury. Importowane z `CLAUDE.md` składnią `@ścieżka`. | W każdej sesji. |
-| `.claude/rules/*.md` | Reguły dla części repozytorium. Pole `paths` w frontmatter określa zakres. | Gdy Claude czyta lub edytuje pasujący plik. Reguła bez `paths` ładuje się w każdej sesji. |
-| `.claude/skills/<nazwa>/SKILL.md` | Skille: powtarzalne procedury wywoływane przez `/nazwa` lub przez Claude. | Opis w każdej sesji, treść po wywołaniu. |
-| `.claude/settings.json` | Uprawnienia wspólne dla projektu. Obecnie blokuje odczyt plików `.env` i `.env.local`. | W każdej sesji. |
-| `.claude/settings.local.json` | Ustawienia prywatne. Plik jest w `.gitignore`. | W każdej sesji. |
-| `CLAUDE.local.md` | Prywatne notatki do kontekstu. Plik jest w `.gitignore`. | W każdej sesji. |
-| `docs/specs/`, `docs/plans/` | Specyfikacje i plany implementacji. | Na żądanie. |
+| `CLAUDE.md` (root) | Project context and working rules. | Every session. |
+| `docs/product.md`, `docs/architecture.md` | Product and architecture. Imported from `CLAUDE.md` with the `@path` syntax. | Every session. |
+| `docs/api.md` | REST and WebSocket contracts. | On demand. |
+| `.claude/rules/*.md` | Rules for parts of the repository. The `paths` field in the frontmatter sets the scope. | When Claude reads or edits a matching file. A rule without `paths` loads in every session. |
+| `.claude/skills/<name>/SKILL.md` | Skills: repeatable procedures started with `/name` or by Claude. | The description loads in every session, the content when the skill runs. |
+| `.claude/settings.json` | Shared project permissions. Currently blocks reading `.env` and `.env.local` files. | Every session. |
+| `.claude/settings.local.json` | Private settings. The file is in `.gitignore`. | Every session. |
+| `CLAUDE.local.md` | Private context notes. The file is in `.gitignore`. | Every session. |
+| `docs/specs/`, `docs/plans/` | Specs and implementation plans. | On demand. |
 
-## Jak dodać skill
+## How to add a skill
 
-Katalog `.claude/skills/` jest pusty celowo. Skill dodaj wtedy, gdy ta sama procedura powtarza się po raz trzeci. Przykłady: dodanie modułu NestJS, dodanie migracji Prisma, dodanie typu węzła React Flow.
+Current skills:
 
-1. Utwórz `.claude/skills/<nazwa>/SKILL.md`. Nazwa katalogu jest nazwą skilla.
-2. Wpisz frontmatter i instrukcję:
+| Skill | Role |
+|---|---|
+| `/grill-me` | An interview in rounds that turns a loose idea into decisions. Writes no files. Only the user can start it. |
+
+Add the next skill when the same procedure repeats for the third time. Examples: adding a NestJS module, adding a Prisma migration, adding a React Flow node type.
+
+1. Create `.claude/skills/<name>/SKILL.md`. The folder name is the skill name.
+2. Write the frontmatter and the instructions:
 
    ```markdown
    ---
-   description: Co robi skill i kiedy go użyć. Claude wybiera skill na podstawie tego opisu.
+   description: What the skill does and when to use it. Claude picks the skill based on this text.
    ---
 
-   Kroki procedury, w trybie rozkazującym.
+   Steps of the procedure, in the imperative.
    ```
 
-3. Dla procedury ze skutkami ubocznymi (deploy, migracja na wspólnej bazie) dodaj `disable-model-invocation: true`. Wtedy skill uruchamia tylko użytkownik.
-4. `SKILL.md` ma mieć mniej niż 500 linii. Dłuższy materiał umieść w osobnych plikach w tym samym katalogu i podaj do nich link w `SKILL.md`.
-5. Sprawdź poleceniem `/skills`, czy skill jest widoczny.
+3. For a procedure with side effects (deploy, migration on a shared database), add `disable-model-invocation: true`. Then only the user can start the skill.
+4. Keep `SKILL.md` under 500 lines. Put longer material in separate files in the same folder and link them from `SKILL.md`.
+5. Check with `/skills` that the skill is visible.
 
-Nie twórz luźnych plików bezpośrednio w `.claude/skills/`. Dokumentacja opisuje tylko układ "jeden katalog na skill". Wyjątkiem jest `.gitkeep`, który utrzymuje pusty katalog w repozytorium. Usuń go po dodaniu pierwszego skilla.
+Do not put loose files directly in `.claude/skills/`. The documentation describes only the "one folder per skill" layout.
 
-## Jak dodać regułę
+## How to add a rule
 
-Utwórz `.claude/rules/<nazwa>.md`:
+Create `.claude/rules/<name>.md`:
 
 ```markdown
 ---
@@ -48,11 +55,11 @@ paths:
   - "apps/api/src/sessions/**"
 ---
 
-- Treść reguły.
+- Rule text.
 ```
 
-## Zasady utrzymania
+## Maintenance rules
 
-- `CLAUDE.md` ma mieć mniej niż 200 linii.
-- Zakaz bez wyjątków zapisuj jako regułę `deny` w `settings.json` lub jako hook. Tekst w `CLAUDE.md` jest tylko wskazówką.
-- Nową sesję zaczynaj dla każdego nowego zadania. Specyfikację pisz w jednej sesji, a implementację rób w następnej.
+- Keep `CLAUDE.md` under 200 lines.
+- Write a rule with no exceptions as a `deny` rule in `settings.json` or as a hook. Text in `CLAUDE.md` is only guidance.
+- Start a new session for each new task. Write a spec in one session and implement it in the next one.
