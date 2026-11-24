@@ -11,8 +11,8 @@ export interface LlmMessage {
  * matches `schema`. The caller validates it again: a model can break the format.
  */
 export interface LlmRequest {
-  /** Which model to use. The evaluator (T12) adds its own purpose. */
-  purpose: 'interviewer';
+  /** Which model to use: the interviewer of a live turn, or the evaluator after the session (spec 007/R2). */
+  purpose: 'interviewer' | 'evaluator';
   /** Language of the session. The prompt names it too; the offline client needs it to pick its question. */
   language: Language;
   messages: LlmMessage[];

@@ -21,7 +21,7 @@ export interface AvailableTask {
   modes: string[];
   level: Level;
   status: OwnTaskStatus;
-  /** Highest overall score of the user's sessions on the task. Null until T12 stores evaluations. */
+  /** Highest overall score of the user's results on the task, or null. */
   bestScore: number | null;
 }
 
@@ -48,10 +48,28 @@ export class AvailableTasksService {
     for (const { taskId, status } of sessions) {
       statusesByTask.set(taskId, [...(statusesByTask.get(taskId) ?? []), status]);
     }
+    const bestScores = await this.bestScores(userId, tasks.map((task) => task.id));
     const items = tasks
-      .map((task) => ({ ...task, status: ownStatus(statusesByTask.get(task.id) ?? []), bestScore: null }))
+      .map((task) => ({
+        ...task,
+        status: ownStatus(statusesByTask.get(task.id) ?? []),
+        bestScore: bestScores.get(task.id) ?? null,
+      }))
       .filter((item) => !filter.status || item.status === filter.status);
     return pageOf(items, filter);
+  }
+
+  /** The highest overall score of the user's results, per task (spec 002/R5). */
+  private async bestScores(userId: string, taskIds: string[]): Promise<Map<string, number>> {
+    const results = await this.prisma.evaluation.findMany({
+      where: { session: { userId, taskId: { in: taskIds } } },
+      select: { overallScore: true, session: { select: { taskId: true } } },
+    });
+    const best = new Map<string, number>();
+    for (const { overallScore, session } of results) {
+      best.set(session.taskId, Math.max(best.get(session.taskId) ?? 0, overallScore));
+    }
+    return best;
   }
 }
 

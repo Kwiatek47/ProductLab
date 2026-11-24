@@ -12,7 +12,15 @@ export function describeBoard(board: Board, previous: Board): string {
     changes.length === 0
       ? 'Changes since your last turn: none.'
       : ['Changes since your last turn:', ...changes.map((change) => `- ${change}`)].join('\n');
-  if (board.nodes.length === 0) return ['The board is empty.', changeText].join('\n');
+  return [describeBoardContent(board), changeText].join('\n');
+}
+
+/**
+ * The board without a change list: elements by type, connections with
+ * labels and unconnected elements. The evaluator reads final boards this way (spec 007/R2).
+ */
+export function describeBoardContent(board: Board): string {
+  if (board.nodes.length === 0) return 'The board is empty.';
 
   const names = namesOf(board);
   const byType = new Map<string, string[]>();
@@ -36,7 +44,6 @@ export function describeBoard(board: Board, previous: Board): string {
     ...elements,
     ...connections,
     ...unconnectedText,
-    changeText,
   ].join('\n');
 }
 

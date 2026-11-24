@@ -194,6 +194,38 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
       });
     });
 
+    it('gives the average overall score of the task results, rounded, and counts sessions without a result too', async () => {
+      const { token, a, b } = await twoTasks();
+      const players = [await registerUser(app), await registerUser(app), await registerUser(app)];
+      ownUserIds.push(...players.map((player) => player.id));
+      const scores: (number | null)[] = [58, 71, null];
+      for (const [index, player] of players.entries()) {
+        const score = scores[index] ?? null;
+        await prisma.session.create({
+          data: {
+            userId: player.id,
+            taskId: a,
+            mode: 'SYSTEM_DESIGN',
+            level: 'SENIOR',
+            language: 'PL',
+            liveNotes: true,
+            definitionVersion: DEFINITION_VERSION,
+            status: score === null ? 'ABANDONED' : 'COMPLETED',
+            ...(score !== null && {
+              evaluation: {
+                create: { overallScore: score, strengths: ['a', 'b', 'c'], improvements: ['d', 'e', 'f'], createdAt: new Date() },
+              },
+            }),
+          },
+        });
+      }
+
+      const items = (await listTasks(`search=${token}`).expect(200)).body as { items: { id: string }[] };
+
+      expect(items.items.find((item) => item.id === a)).toMatchObject({ sessionCount: 3, averageScore: 65 });
+      expect(items.items.find((item) => item.id === b)).toMatchObject({ sessionCount: 0, averageScore: null });
+    });
+
     it('filters by archived, level and mode', async () => {
       const { token, a, b } = await twoTasks();
 
