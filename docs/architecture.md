@@ -183,6 +183,7 @@ flowchart LR
 ```
 
 - `docker compose up --build` starts 4 containers: `web` (port 8080), `api` (port 3000), `postgres` (port 5432) and `redis` (port 6379).
+- `api` publishes port 3000 only on `127.0.0.1`. `api` trusts the last address in `X-Forwarded-For`, which nginx adds (Express `trust proxy` is 1). A client that reached `api` directly could set that header itself and avoid the login limit (spec 001/R10).
 - The browser talks only to `web`. nginx in `web` serves the frontend and forwards `/api` and `/socket.io` to `api`. One origin means the login cookie works without CORS.
 - `api` applies pending Prisma migrations when it starts, then starts the server. This is safe because the core runs one API instance.
 - Health check: `GET /api/health` checks PostgreSQL and Redis. Docker Compose starts `web` only after `api` is healthy.

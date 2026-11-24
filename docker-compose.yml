@@ -39,8 +39,10 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-productlab}:${POSTGRES_PASSWORD:-productlab}@postgres:5432/${POSTGRES_DB:-productlab}
       REDIS_URL: redis://redis:6379
       PORT: "3000"
+    # Only this computer can call api directly. Other clients go through web,
+    # because api trusts the client address that nginx adds (spec 001/R10).
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       postgres:
         condition: service_healthy

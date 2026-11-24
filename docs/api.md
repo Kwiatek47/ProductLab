@@ -59,7 +59,7 @@ Bodies:
 - Login with a wrong email or a wrong password returns the same 401: message `Wrong email or password`.
 - A protected endpoint without a valid login session returns 401 with message `Login required`.
 - Register with a taken email returns 409 with message `Email is already taken`.
-- Login allows 5 attempts per minute per client IP (spec 001/R10). The minute is a sliding window: an attempt is refused when the same IP made 5 allowed attempts in the last 60 seconds. Every attempt counts, also a successful one or one with a bad body. A refused attempt does not count. The 6th attempt returns 429 with message `Too many login attempts` and sets no cookie.
+- Login allows 5 attempts per minute per client IP (spec 001/R10). The minute is a sliding window: an attempt is refused when the same IP made 5 allowed attempts in the last 60 seconds. Every attempt counts, also a successful one or one that fails validation. A body that is not valid JSON is rejected with 400 before the count; it cannot test a password. A refused attempt does not count. The 6th attempt returns 429 with message `Too many login attempts` and sets no cookie.
 - The client IP is the last address in `X-Forwarded-For`, which nginx in `web` appends (Express `trust proxy` is 1). Addresses the client put in the header itself are ignored. Without the header, the IP is the address of the connection.
 - A 400 has one `details` entry per bad field. An unknown field has the message `is not allowed`.
 
