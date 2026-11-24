@@ -274,6 +274,20 @@ export interface EvaluationView {
   }[];
 }
 
+/** Response of GET /api/progress (spec 008/R4). */
+export interface Progress {
+  /** COMPLETED sessions. */
+  sessions: number;
+  /** Average overall score (0 to 100), or null without a result. */
+  averageScore: number | null;
+  /** Last overall score minus the first one, or null without a result. */
+  scoreChange: number | null;
+  solvedTasks: number;
+  activeTasks: number;
+  /** One score list per criterion, each in date order. */
+  criteria: { key: string; name: string; scores: { sessionId: string; date: string; score: number }[] }[];
+}
+
 /** Body of POST /api/tasks (spec 002/R3). */
 export interface TaskInput {
   title: string;
@@ -354,6 +368,7 @@ export const api = {
     request<Page<AvailableTask>>('GET', `/api/tasks/available?page=${page}&limit=${AVAILABLE_TASKS_PAGE_SIZE}`),
   /** The user's CREATED or IN_PROGRESS session, if any (spec 003/R5): at most one exists. */
   activeSessions: () => request<Page<SessionListItem>>('GET', '/api/sessions?status=CREATED,IN_PROGRESS&limit=1'),
+  progress: () => request<Progress>('GET', '/api/progress'),
   adminTasks: (query: AdminTaskQuery) => request<Page<AdminTask>>('GET', `/api/tasks${adminTaskQuery(query)}`),
   createTask: (input: TaskInput) => request<AdminTask>('POST', '/api/tasks', input),
   /** `{ archived: false }` restores an archived task. */

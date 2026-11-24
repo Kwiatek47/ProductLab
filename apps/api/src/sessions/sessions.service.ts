@@ -1,4 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cache } from '../cache/cache';
+import { progressCacheKey } from '../cache/cache-keys';
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
@@ -44,6 +46,7 @@ export class SessionsService {
     private readonly clock: Clock,
     private readonly boards: BoardsService,
     private readonly coveredTopics: CoveredTopicsStore,
+    private readonly cache: Cache,
   ) {}
 
   /** Creates a session on a random task with one phase row per phase of the mode (spec 003/R1, R3, R5, R6). */
@@ -98,11 +101,15 @@ export class SessionsService {
       where: { id: sessionId, userId, status: onlyStatus ?? { not: 'IN_PROGRESS' } },
     });
     if (count > 0) {
+      // The rows are gone, so a Redis error must not fail the request: every live key and cache entry expires anyway.
       // A session that is not in progress has no live state; this removes a key left by a racing write.
-      // The rows are gone, so a Redis error must not fail the request: every live key expires anyway.
       await this.forgetLiveStates([sessionId]).catch((error: unknown) =>
         this.logger.warn(`Live state of deleted session ${sessionId} stays until it expires: ${String(error)}`),
       );
+      // A delete changes the progress of the user (spec 008/R5).
+      await this.cache.delete(progressCacheKey(userId)).catch((error: unknown) => {
+        this.logger.error(`Progress cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
+      });
       return;
     }
     await this.assertOwner(userId, sessionId);

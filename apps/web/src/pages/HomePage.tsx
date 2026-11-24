@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router';
 import { api, type ModesResponse, type User } from '../api';
 import { ActiveSessionBanner } from '../home/ActiveSessionBanner';
 import { HistoryTab } from '../home/HistoryTab';
+import { ProgressTab } from '../home/ProgressTab';
 import { QuickStartTab } from '../home/QuickStartTab';
 import { TaskListTab } from '../home/TaskListTab';
 import { initials } from '../initials';
@@ -17,11 +18,12 @@ interface HomePageProps {
   onAccountDeleted: () => void;
 }
 
-/** Tabs of the home page. T18 adds "Postępy". */
+/** Tabs of the home page. */
 const TABS = [
   { key: 'tasks', label: 'Zadania' },
   { key: 'quick-start', label: 'Szybki start' },
   { key: 'history', label: 'Historia' },
+  { key: 'progress', label: 'Postępy' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -38,7 +40,7 @@ function initialTab(state: unknown): TabKey {
 /**
  * Artboard "2. Strona główna": header with the profile dialog (spec 001),
  * active session banner and the tabs "Zadania" (spec 002),
- * "Szybki start" (spec 003) and "Historia" (spec 008).
+ * "Szybki start" (spec 003), "Historia" and "Postępy" (spec 008).
  */
 export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: HomePageProps) {
   const [profileOpen, setProfileOpen] = useState(false);
@@ -126,6 +128,7 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
               <QuickStartTab modes={modes} modesFailed={modesFailed} defaultLanguage={user.defaultLanguage} />
             )}
             {key === 'history' && <HistoryTab active={tab === 'history'} onQuickStart={() => setTab('quick-start')} />}
+            {key === 'progress' && <ProgressTab />}
           </div>
         ))}
       </main>
