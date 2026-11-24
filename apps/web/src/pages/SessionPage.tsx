@@ -1,0 +1,341 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { api, notifyUnauthorized, type MessageView, type SessionState, type SessionStatus } from '../api';
+import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
+import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
+
+type View =
+  | { kind: 'loading' }
+  | { kind: 'not-found' }
+  | { kind: 'error' }
+  | { kind: 'ready'; state: SessionState };
+
+const MAX_MESSAGE_LENGTH = 2000;
+
+/**
+ * Session screen, artboard "3. Sesja". Brief before the start (state 1.1)
+ * and the conversation after "Zaczynamy" (state 1.2). The board (T06),
+ * clocks and end (T07), requirements and live notes (T08) come later.
+ */
+export function SessionPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const [view, setView] = useState<View>({ kind: 'loading' });
+  const socketRef = useRef<SessionSocket | null>(null);
+
+  useEffect(() => {
+    const socket = openSessionSocket();
+    socketRef.current = socket;
+    const update = (change: (state: SessionState) => SessionState) =>
+      setView((current) => (current.kind === 'ready' ? { kind: 'ready', state: change(current.state) } : current));
+
+    // Joined again after every reconnect: the acknowledgement holds the full state.
+    const join = () => {
+      socket
+        .request<SessionState>('session:join', { sessionId: id })
+        .then((state) => setView({ kind: 'ready', state }))
+        .catch((error: unknown) =>
+          setView({ kind: error instanceof SocketError && error.code === 'NOT_FOUND' ? 'not-found' : 'error' }),
+        );
+    };
+    const unsubscribe = [
+      socket.on('connect', join),
+      socket.on<{ data?: { code?: string } }>('connect_error', (error) => {
+        if (error.data?.code === 'UNAUTHORIZED') notifyUnauthorized();
+      }),
+      socket.on<MessageView>('message:new', (message) =>
+        update((state) => ({ ...state, messages: withMessage(state.messages, message) })),
+      ),
+      socket.on<{ active: boolean }>('agent:thinking', ({ active }) =>
+        update((state) => ({ ...state, agentThinking: active })),
+      ),
+      socket.on<{ status: SessionStatus }>('session:status', ({ status }) => update((state) => ({ ...state, status }))),
+    ];
+    return () => {
+      unsubscribe.forEach((stop) => stop());
+      socket.close();
+      socketRef.current = null;
+    };
+  }, [id]);
+
+  if (view.kind === 'loading') return <CenteredText text="Ładowanie sesji…" />;
+  if (view.kind === 'not-found' || view.kind === 'error') {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-3 bg-slate-50 p-4 text-slate-700">
+        <p role="alert">{view.kind === 'not-found' ? 'Nie znaleziono sesji.' : 'Nie udało się połączyć z sesją.'}</p>
+        <Link to="/" className="font-medium text-indigo-700 underline">
+          Wróć do strony głównej
+        </Link>
+      </main>
+    );
+  }
+
+  const { state } = view;
+  const request = <T,>(event: string, payload?: unknown): Promise<T> => {
+    const socket = socketRef.current;
+    return socket ? socket.request<T>(event, payload) : Promise.reject(new Error('No connection'));
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
+      <SessionHeader state={state} />
+      {state.status === 'CREATED' ? (
+        <Brief
+          state={state}
+          onBack={async () => {
+            await api.deleteSession(state.id).catch(() => undefined);
+            void navigate('/');
+          }}
+          onStart={async () => {
+            const started = await request<SessionState>('session:start');
+            setView({ kind: 'ready', state: { ...started, messages: mergeMessages(started.messages, state.messages) } });
+          }}
+        />
+      ) : (
+        <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[1fr_380px]">
+          <BoardPlaceholder />
+          <Conversation
+            state={state}
+            onSend={async (text) => {
+              const message = await request<MessageView>('message:send', { text });
+              setView((current) =>
+                current.kind === 'ready'
+                  ? { kind: 'ready', state: { ...current.state, messages: withMessage(current.state.messages, message) } }
+                  : current,
+              );
+            }}
+          />
+        </main>
+      )}
+    </div>
+  );
+}
+
+function SessionHeader({ state }: { state: SessionState }) {
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+      <div className="min-w-0">
+        <p className="truncate font-semibold">
+          {state.task.number}. {state.task.title}
+        </p>
+        <p className="text-sm text-slate-600">
+          {modeLabels[state.mode] ?? state.mode} · {levelLabels[state.level]} · język {languageLabels[state.language]}
+        </p>
+      </div>
+      <ol className="flex items-center gap-2 text-sm" aria-label="Fazy">
+        {state.phases.map((phase) => (
+          <li
+            key={phase.id}
+            aria-current={phase.status === 'ACTIVE' ? 'step' : undefined}
+            className={
+              phase.status === 'ACTIVE'
+                ? 'rounded-full bg-indigo-600 px-3 py-1 font-medium text-white'
+                : 'rounded-full bg-slate-100 px-3 py-1 text-slate-600'
+            }
+          >
+            {phase.name}
+          </li>
+        ))}
+      </ol>
+    </header>
+  );
+}
+
+interface BriefProps {
+  state: SessionState;
+  onBack: () => Promise<void>;
+  onStart: () => Promise<void>;
+}
+
+/** State 1.1 "Zadanie przed startem · CREATED" (spec 003, "User interface"). */
+function Brief({ state, onBack, onStart }: BriefProps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = (action: () => Promise<void>) => {
+    setBusy(true);
+    setError('');
+    action().catch(() => {
+      setError('Coś poszło nie tak. Spróbuj ponownie.');
+      setBusy(false);
+    });
+  };
+
+  return (
+    <main className="mx-auto w-full max-w-2xl flex-1 p-4 sm:p-6">
+      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <p className="text-sm font-medium text-indigo-700">Zadanie {state.task.number}.</p>
+        <h1 className="mt-1 text-2xl font-bold">{state.task.title}</h1>
+        <p className="mt-3 whitespace-pre-line text-slate-700">{state.task.text}</p>
+
+        <h2 className="mt-6 text-sm font-semibold uppercase tracking-wide text-slate-500">Fazy</h2>
+        <ol aria-label="Fazy i limity czasu" className="mt-2 divide-y divide-slate-100 rounded-md border border-slate-200">
+          {state.phases.map((phase) => (
+            <li key={phase.id} className="flex items-center justify-between px-3 py-2">
+              <span>{phase.name}</span>
+              <span className="text-sm text-slate-600">{minutes(phase.timeLimitSeconds)}</span>
+            </li>
+          ))}
+        </ol>
+
+        <p className="mt-4 rounded-md bg-slate-50 p-3 text-sm text-slate-700">
+          Agent nigdy nie edytuje Twojej tablicy. Nowe wymagania pojawią się na liście obok tablicy.
+        </p>
+        <p className="mt-3 text-sm text-slate-700">
+          Łączny czas: <strong>{minutes(state.totalSeconds)}</strong>. Zegar ruszy po kliknięciu „Zaczynamy”.
+        </p>
+
+        {error && (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        <div className="mt-6 flex justify-end gap-3">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => run(onBack)}
+            className="rounded-md border border-slate-300 px-4 py-2 font-medium hover:bg-slate-100 disabled:opacity-50"
+          >
+            Wróć
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => run(onStart)}
+            className="rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            Zaczynamy
+          </button>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+/** Place of the board until T06. State 1.2 shows an empty board with a hint. */
+function BoardPlaceholder() {
+  return (
+    <section
+      aria-label="Tablica"
+      className="flex min-h-64 items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white p-6 text-center text-slate-500"
+    >
+      <p>
+        Tutaj będzie Twoja tablica.
+        <br />
+        Agent nigdy jej nie edytuje.
+      </p>
+    </section>
+  );
+}
+
+interface ConversationProps {
+  state: SessionState;
+  onSend: (text: string) => Promise<void>;
+}
+
+function Conversation({ state, onSend }: ConversationProps) {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const endRef = useRef<HTMLLIElement | null>(null);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView?.({ block: 'end' });
+  }, [state.messages.length, state.agentThinking]);
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const value = text.trim();
+    if (!value || sending) return;
+    setSending(true);
+    setError('');
+    onSend(value)
+      .then(() => setText(''))
+      .catch(() => setError('Nie udało się wysłać wiadomości. Spróbuj ponownie.'))
+      .finally(() => setSending(false));
+  };
+
+  return (
+    <section
+      aria-label="Rozmowa"
+      className="flex max-h-[calc(100vh-7rem)] min-h-96 flex-col rounded-lg border border-slate-200 bg-white"
+    >
+      <h2 className="border-b border-slate-200 px-4 py-3 font-semibold">Rozmowa</h2>
+      <ol className="flex-1 space-y-3 overflow-y-auto p-4">
+        {state.messages.map((message) => (
+          <li key={message.id} className={message.role === 'USER' ? 'flex justify-end' : 'flex justify-start'}>
+            <div
+              className={
+                message.role === 'USER'
+                  ? 'max-w-[85%] rounded-lg bg-indigo-600 px-3 py-2 text-white'
+                  : 'max-w-[85%] rounded-lg bg-slate-100 px-3 py-2 text-slate-900'
+              }
+            >
+              <span className="sr-only">{message.role === 'USER' ? 'Ty: ' : 'Agent: '}</span>
+              <p className="whitespace-pre-line">{message.text}</p>
+            </div>
+          </li>
+        ))}
+        {state.agentThinking && (
+          <li className="flex items-center gap-2 text-sm text-slate-500" role="status">
+            <span className="flex gap-1" aria-hidden="true">
+              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400" />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:150ms]" />
+              <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:300ms]" />
+            </span>
+            Agent myśli…
+          </li>
+        )}
+        <li ref={endRef} aria-hidden="true" />
+      </ol>
+      <form onSubmit={submit} className="border-t border-slate-200 p-3">
+        <label htmlFor="message" className="sr-only">
+          Twoja odpowiedź
+        </label>
+        <textarea
+          id="message"
+          value={text}
+          maxLength={MAX_MESSAGE_LENGTH}
+          rows={3}
+          placeholder="Napisz odpowiedź…"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.shiftKey) submit(event);
+          }}
+          className="w-full resize-none rounded-md border border-slate-300 px-3 py-2 focus:border-indigo-500 focus:outline-none"
+        />
+        {error && (
+          <p role="alert" className="mt-1 text-sm text-red-700">
+            {error}
+          </p>
+        )}
+        <div className="mt-2 flex justify-end">
+          <button
+            type="submit"
+            disabled={!text.trim() || sending}
+            className="rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            Wyślij
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function CenteredText({ text }: { text: string }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4 text-slate-700">
+      <p role="status">{text}</p>
+    </main>
+  );
+}
+
+/** Adds a message once: it can come both in an acknowledgement and in `message:new`. */
+function withMessage(messages: MessageView[], message: MessageView): MessageView[] {
+  return messages.some((existing) => existing.id === message.id) ? messages : [...messages, message];
+}
+
+function mergeMessages(first: MessageView[], second: MessageView[]): MessageView[] {
+  return second.reduce(withMessage, first);
+}

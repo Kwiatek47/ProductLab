@@ -1,0 +1,132 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+import { afterEach, beforeEach, vi } from 'vitest';
+import type { MessageView } from '../api';
+import { SocketError } from '../session-socket';
+import { createdState, FakeSessionSocket, startedState, stubFetch } from '../test-helpers';
+import { SessionPage } from './SessionPage';
+
+let socket: FakeSessionSocket;
+
+vi.mock('../session-socket', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../session-socket')>()),
+  openSessionSocket: () => socket,
+}));
+
+beforeEach(() => {
+  socket = new FakeSessionSocket();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function agentMessage(id: string, text: string): MessageView {
+  return { id, role: 'AGENT', source: 'TEXT', text, createdAt: '2026-11-24T10:00:01.000Z' };
+}
+
+function renderSession() {
+  render(
+    <MemoryRouter initialEntries={['/sessions/session-1']}>
+      <Routes>
+        <Route path="/" element={<p>Strona główna</p>} />
+        <Route path="/sessions/:id" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+/** Opens the page and lets the socket connect. */
+async function openWithState(state = createdState) {
+  socket.respond('session:join', () => state);
+  renderSession();
+  await act(() => socket.connect());
+}
+
+describe('SessionPage', () => {
+  it('joins the session from the URL after the connection opens', async () => {
+    await openWithState();
+
+    expect(socket.sent[0]).toEqual({ event: 'session:join', payload: { sessionId: 'session-1' } });
+  });
+
+  it('shows the brief: task, phases with limits, the board rule, total time and the buttons', async () => {
+    await openWithState();
+
+    expect(await screen.findByRole('heading', { name: 'Skracacz linków' })).toBeInTheDocument();
+    expect(screen.getByText('Zaprojektuj serwis skracający linki.')).toBeInTheDocument();
+    const phases = screen.getByRole('list', { name: 'Fazy i limity czasu' });
+    expect(within(phases).getByText('Projekt systemu')).toBeInTheDocument();
+    expect(within(phases).getByText('15 min')).toBeInTheDocument();
+    expect(screen.getByText(/Łączny czas/)).toHaveTextContent('Łączny czas: 15 min.');
+    expect(screen.getByText(/Agent nigdy nie edytuje Twojej tablicy/)).toBeInTheDocument();
+    expect(screen.getByText(/Zegar ruszy po kliknięciu „Zaczynamy”/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wróć' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Zaczynamy' })).toBeInTheDocument();
+  });
+
+  it('"Zaczynamy" starts the session and shows the first agent question in the conversation', async () => {
+    await openWithState();
+    socket.respond('session:start', () => startedState);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zaczynamy' }));
+    const conversation = await screen.findByRole('region', { name: 'Rozmowa' });
+    act(() => socket.emitFromServer('agent:thinking', { active: true }));
+
+    expect(within(conversation).getByText('Agent myśli…')).toBeInTheDocument();
+    act(() => {
+      socket.emitFromServer('message:new', agentMessage('m1', 'Od czego zaczniesz projekt?'));
+      socket.emitFromServer('agent:thinking', { active: false });
+    });
+
+    expect(socket.sent.map((sent) => sent.event)).toContain('session:start');
+    expect(within(conversation).getByText('Od czego zaczniesz projekt?')).toBeInTheDocument();
+    expect(within(conversation).queryByText('Agent myśli…')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Zaczynamy' })).not.toBeInTheDocument();
+  });
+
+  it('sends a text message, shows it once and clears the field', async () => {
+    await openWithState({ ...startedState, messages: [agentMessage('m1', 'Od czego zaczniesz?')] });
+    const mine: MessageView = { id: 'm2', role: 'USER', source: 'TEXT', text: 'Od bazy danych.', createdAt: '' };
+    socket.respond('message:send', () => {
+      socket.emitFromServer('message:new', mine);
+      return mine;
+    });
+
+    const field = await screen.findByLabelText('Twoja odpowiedź');
+    fireEvent.change(field, { target: { value: 'Od bazy danych.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Wyślij' }));
+
+    await waitFor(() => expect(field).toHaveValue(''));
+    expect(socket.sent.at(-1)).toEqual({ event: 'message:send', payload: { text: 'Od bazy danych.' } });
+    expect(screen.getAllByText('Od bazy danych.')).toHaveLength(1);
+  });
+
+  it('disables "Wyślij" while the field is empty', async () => {
+    await openWithState(startedState);
+
+    expect(await screen.findByRole('button', { name: 'Wyślij' })).toBeDisabled();
+  });
+
+  it('"Wróć" deletes the CREATED session and goes home', async () => {
+    const fetch = stubFetch({ 'DELETE /api/sessions/session-1': () => new Response(null, { status: 204 }) });
+    await openWithState();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Wróć' }));
+
+    expect(await screen.findByText('Strona główna')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledWith('/api/sessions/session-1', expect.objectContaining({ method: 'DELETE' }));
+    expect(socket.closed).toBe(true);
+  });
+
+  it('shows "Nie znaleziono sesji." when the join answers NOT_FOUND', async () => {
+    socket.respond('session:join', () => {
+      throw new SocketError('NOT_FOUND', 'Session not found');
+    });
+    renderSession();
+    await act(() => socket.connect());
+
+    expect(await screen.findByText('Nie znaleziono sesji.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Wróć do strony głównej' })).toBeInTheDocument();
+  });
+});
