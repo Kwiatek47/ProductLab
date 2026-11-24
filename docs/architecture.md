@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check, profile edit, account delete), the mode definitions and task seed, the available task list with own status, session create (random or chosen task), list and delete, the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis), and the System Design board (`board:update`, live boards in Redis, save to PostgreSQL every 30 seconds, board translator, board change trigger). There is no clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with the profile dialog, the active session banner and the tabs "Zadania" (task list, filters, task dialog) and "Szybki start", and the session screen with the brief, the React Flow board and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check, profile edit, account delete), the mode definitions and task seed, the first admin from `ADMIN_EMAIL` in the seed, the available task list with own status, a roles guard and the admin task catalog (`/api/tasks`), session create (random or chosen task), list and delete, the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis), and the System Design board (`board:update`, live boards in Redis, save to PostgreSQL every 30 seconds, board translator, board change trigger). There is no clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with the profile dialog, the active session banner and the tabs "Zadania" (task list, filters, task dialog) and "Szybki start", the admin panel with the task catalog (`/admin`, only for admins), and the session screen with the brief, the React Flow board and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -143,6 +143,7 @@ Transitions: `CREATED` to `IN_PROGRESS` to `EVALUATING` to `COMPLETED`. `EVALUAT
 | `CriterionScore` | Score of one criterion with justification. | Belongs to `Evaluation`. |
 
 - Modes, phases and criteria have no tables. They live in code. The database stores only their keys.
+- A task added by the seed has a `seedKey`. Admins can rename tasks, so the seed finds its tasks by this key, not by the title, and never adds a renamed or archived task again.
 - The board is one JSON document per `SessionPhase` (React Flow nodes and edges) with a version number. There is no board history in the core scope.
 
 ## Redis
@@ -187,7 +188,7 @@ flowchart LR
 - `docker compose up --build` starts 4 containers: `web` (port 8080), `api` (port 3000), `postgres` (port 5432) and `redis` (port 6379).
 - `api` publishes port 3000 only on `127.0.0.1`. `api` trusts the last address in `X-Forwarded-For`, which nginx adds (Express `trust proxy` is 1). A client that reached `api` directly could set that header itself and avoid the login limit (spec 001/R10).
 - The browser talks only to `web`. nginx in `web` serves the frontend and forwards `/api` and `/socket.io` to `api`. One origin means the login cookie works without CORS.
-- `api` applies pending Prisma migrations when it starts, adds the missing seed tasks (`dist/seed.js`, safe to run many times), then starts the server. This is safe because the core runs one API instance.
+- `api` applies pending Prisma migrations when it starts, adds the missing seed tasks and gives the `ADMIN_EMAIL` user the `ADMIN` role (`dist/seed.js`, safe to run many times), then starts the server. This is safe because the core runs one API instance.
 - Health check: `GET /api/health` checks PostgreSQL and Redis. Docker Compose starts `web` only after `api` is healthy.
 - Both Dockerfiles use the repository root as the build context, because the pnpm workspace has one lockfile.
 - `docker-compose.yml` has default database passwords for local development. Every other environment must set them in `.env`.

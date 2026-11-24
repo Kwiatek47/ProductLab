@@ -31,6 +31,7 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
   let app: INestApplication<App>;
   let prisma: PrismaService;
   const createdTaskIds: string[] = [];
+  const createdUserIds: string[] = [];
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -38,11 +39,23 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
     await seedTasks(prisma);
   });
 
+  /**
+   * Deletes only this suite's sessions and tasks. Other suites run at the same
+   * time and may have drawn one of these tasks; their sessions stay, and such a
+   * task is archived instead of deleted.
+   */
   afterAll(async () => {
-    await prisma.session.deleteMany({ where: { taskId: { in: createdTaskIds } } });
-    await prisma.task.deleteMany({ where: { id: { in: createdTaskIds } } });
+    await prisma.session.deleteMany({ where: { userId: { in: createdUserIds }, taskId: { in: createdTaskIds } } });
+    await prisma.task.deleteMany({ where: { id: { in: createdTaskIds }, sessions: { none: {} } } });
+    await prisma.task.updateMany({ where: { id: { in: createdTaskIds } }, data: { archived: true } });
     await app.close();
   });
+
+  async function register(): Promise<TestUser> {
+    const user = await registerUser(app);
+    createdUserIds.push(user.id);
+    return user;
+  }
 
   async function createTask(data: Partial<Pick<Task, 'level' | 'archived' | 'modes'>> = {}): Promise<Task> {
     const task = await prisma.task.create({
@@ -84,8 +97,8 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
   }
 
   it('shows SOLVED for a task with a COMPLETED session, TRIED for an ABANDONED one and NEW otherwise, without hidden notes', async () => {
-    const user = await registerUser(app);
-    const other = await registerUser(app);
+    const user = await register();
+    const other = await register();
     const solved = await createTask();
     const tried = await createTask();
     const fresh = await createTask();
@@ -113,7 +126,7 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
   });
 
   it('filters by mode, level and own status, and returns only matching tasks', async () => {
-    const user = await registerUser(app);
+    const user = await register();
     const solvedJunior = await createTask({ level: 'JUNIOR' });
     const newJunior = await createTask({ level: 'JUNIOR' });
     const otherMode = await createTask({ level: 'JUNIOR', modes: ['PRODUCT_SENSE'] });
@@ -136,7 +149,7 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
   });
 
   it('does not list an archived task', async () => {
-    const user = await registerUser(app);
+    const user = await register();
     const archived = await createTask({ archived: true });
 
     const page = (await available(user).expect(200)).body as AvailablePage;
@@ -145,7 +158,7 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
   });
 
   it('returns one page with the total, ordered by task number', async () => {
-    const user = await registerUser(app);
+    const user = await register();
     const first = await createTask();
     const second = await createTask();
     await addSession(user, first, 'ABANDONED');
@@ -161,7 +174,7 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
   });
 
   it('uses page 1 and limit 20 by default', async () => {
-    const user = await registerUser(app);
+    const user = await register();
 
     const response = await request(app.getHttpServer()).get('/api/tasks/available').set('Cookie', user.cookie).expect(200);
 
@@ -169,7 +182,7 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
   });
 
   it('returns 400 with one details entry per bad query field', async () => {
-    const user = await registerUser(app);
+    const user = await register();
 
     const response = await request(app.getHttpServer())
       .get('/api/tasks/available?mode=BUSINESS_CASE&level=GURU&status=DONE&limit=101&page=0&archived=true')
