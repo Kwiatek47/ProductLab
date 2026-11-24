@@ -79,6 +79,65 @@ describe('RedisCache (real Redis)', () => {
     expect(await redis.exists(key, cacheVersionKey(key))).toBe(0);
   });
 
+  describe('groups', () => {
+    /** A group no other test uses, with its version key registered for the cleanup. */
+    function newGroup(): string {
+      const group = `cache:test-group:${randomUUID()}`;
+      keys.push(cacheVersionKey(group));
+      return group;
+    }
+
+    it('deleteGroup deletes every entry of the group and keeps other entries', async () => {
+      const group = newGroup();
+      const first = `${group}:a`;
+      const second = `${group}:b`;
+      const outside = newKey();
+      keys.push(first, second, cacheVersionKey(first), cacheVersionKey(second));
+      await cache.remember(first, () => Promise.resolve('old a'), group);
+      await cache.remember(second, () => Promise.resolve('old b'), group);
+      await cache.remember(outside, () => Promise.resolve('outside'));
+
+      await cache.deleteGroup(group);
+
+      expect(await cache.remember(first, () => Promise.resolve('new a'), group)).toBe('new a');
+      expect(await cache.remember(second, () => Promise.resolve('new b'), group)).toBe('new b');
+      expect(await cache.remember(outside, () => Promise.resolve('changed'))).toBe('outside');
+    });
+
+    it('does not store a value whose load ran while its group changed', async () => {
+      const group = newGroup();
+      const key = `${group}:a`;
+      keys.push(key, cacheVersionKey(key));
+
+      // The entry does not exist yet, so only the group version can tell the load that the data changed.
+      const loaded = await cache.remember(
+        key,
+        async () => {
+          await cache.deleteGroup(group);
+          return 'old';
+        },
+        group,
+      );
+
+      expect(loaded).toBe('old');
+      expect(await redis.exists(key)).toBe(0);
+      expect(await cache.remember(key, () => Promise.resolve('new'), group)).toBe('new');
+    });
+
+    it('deleteGroup of several groups deletes the entries of each', async () => {
+      const groups = [newGroup(), newGroup()];
+      const entries = groups.map((group) => `${group}:a`);
+      keys.push(...entries, ...entries.map(cacheVersionKey));
+      for (const [index, entry] of entries.entries()) {
+        await cache.remember(entry, () => Promise.resolve('old'), groups[index]);
+      }
+
+      await cache.deleteGroup(...groups);
+
+      expect(await redis.exists(...entries)).toBe(0);
+    });
+  });
+
   it('loads from the source when the stored value is not valid JSON', async () => {
     const key = newKey();
     await redis.set(key, '{broken', 'EX', 60);

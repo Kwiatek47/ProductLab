@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { Cache } from '../cache/cache';
-import { progressCacheKey } from '../cache/cache-keys';
+import { CacheGroup, progressCacheKey } from '../cache/cache-keys';
 import { PrismaService } from '../prisma/prisma.service';
 import { calculateProgress, Progress } from './progress';
 
 /**
  * Progress statistics of a user, calculated from their results (spec 008/R4). Read only.
  * Cached per user (R5); a new result and a session delete delete the entry.
+ * A task change deletes the entries of all users, because it changes the active task count.
  */
 @Injectable()
 export class ProgressService {
@@ -16,7 +17,7 @@ export class ProgressService {
   ) {}
 
   progressOf(userId: string): Promise<Progress> {
-    return this.cache.remember(progressCacheKey(userId), () => this.load(userId));
+    return this.cache.remember(progressCacheKey(userId), () => this.load(userId), CacheGroup.progress);
   }
 
   private async load(userId: string): Promise<Progress> {

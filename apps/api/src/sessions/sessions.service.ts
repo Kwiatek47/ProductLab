@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cache } from '../cache/cache';
-import { progressCacheKey } from '../cache/cache-keys';
+import { availableTasksCacheKey, CacheGroup, progressCacheKey } from '../cache/cache-keys';
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
@@ -84,6 +84,8 @@ export class SessionsService {
         include: { task: true, phases: true },
       });
     });
+    // The new session changes the own task status and the admin session count (spec 002/R9).
+    await this.deleteCache(user.id, availableTasksCacheKey(user.id));
     return toSessionSummary(session);
   }
 
@@ -97,15 +99,22 @@ export class SessionsService {
       where: { id: sessionId, userId, status: 'CREATED' },
     });
     if (count > 0) {
-      // A delete changes the progress of the user (spec 008/R5). The session is gone already,
-      // so a cache error must not answer 500; the entry expires within 10 minutes anyway.
-      await this.cache.delete(progressCacheKey(userId)).catch((error: unknown) => {
-        this.logger.error(`Progress cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
-      });
+      // A delete changes the progress and the task list of the user (spec 008/R5, 002/R9).
+      await this.deleteCache(userId, progressCacheKey(userId), availableTasksCacheKey(userId));
       return;
     }
     await this.assertOwner(userId, sessionId);
     throw new ConflictException('Only a CREATED session can be deleted');
+  }
+
+  /**
+   * Deletes the user's cache entries and the admin task lists after a session change.
+   * The change is stored already, so a cache error must not answer 500; the entries expire within 10 minutes anyway.
+   */
+  private async deleteCache(userId: string, ...keys: string[]): Promise<void> {
+    await Promise.all([this.cache.delete(...keys), this.cache.deleteGroup(CacheGroup.adminTasks)]).catch((error: unknown) => {
+      this.logger.error(`Cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
+    });
   }
 
   /** Deletes the live state (board, deadlines, speaker switch, covered topics) of sessions that ended or no longer exist (spec 001/R9, 005/R17). */

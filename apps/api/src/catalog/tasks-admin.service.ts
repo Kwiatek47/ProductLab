@@ -1,4 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cache } from '../cache/cache';
+import { adminTasksCacheKey, CacheGroup } from '../cache/cache-keys';
 import { Level, Prisma, Task } from '../generated/prisma/client';
 import type { Page } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
@@ -24,14 +26,35 @@ export interface AdminTaskView {
   averageScore: number | null;
 }
 
-/** Admin operations on the task catalog (spec 002/R3, R6, R7). */
+/**
+ * Admin operations on the task catalog (spec 002/R3, R6, R7).
+ * The list is cached per query (spec 002/R9). A task change deletes every task list
+ * entry and the progress entries, which count the active tasks.
+ */
 @Injectable()
 export class TasksAdminService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(TasksAdminService.name);
 
-  async list(query: ListTasksQuery): Promise<Page<AdminTaskView>> {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: Cache,
+  ) {}
+
+  list(query: ListTasksQuery): Promise<Page<AdminTaskView>> {
     const page = Number(query.page ?? 1);
     const limit = Number(query.limit ?? DEFAULT_LIMIT);
+    const key = adminTasksCacheKey({
+      mode: query.mode,
+      level: query.level,
+      archived: query.archived,
+      search: query.search || undefined,
+      page,
+      limit,
+    });
+    return this.cache.remember(key, () => this.load(query, page, limit), CacheGroup.adminTasks);
+  }
+
+  private async load(query: ListTasksQuery, page: number, limit: number): Promise<Page<AdminTaskView>> {
     const where: Prisma.TaskWhereInput = {
       ...(query.mode ? { modes: { has: query.mode } } : {}),
       ...(query.level ? { level: query.level } : {}),
@@ -62,6 +85,7 @@ export class TasksAdminService {
     const task = await this.prisma.task.create({
       data: { title, text, modes, level, expectedTopics, plannedRequirements },
     });
+    await this.afterTaskChange();
     return toAdminTaskView(task, 0, null);
   }
 
@@ -75,6 +99,7 @@ export class TasksAdminService {
         include: { _count: { select: { sessions: true } } },
       })
       .catch(rethrowNotFound);
+    await this.afterTaskChange();
     const averages = await this.averageScores([task.id]);
     return toAdminTaskView(task, task._count.sessions, averages.get(task.id) ?? null);
   }
@@ -82,6 +107,18 @@ export class TasksAdminService {
   /** Archives the task; it is never deleted, so old sessions keep it (spec 002/R7). Throws 404 for an unknown id. */
   async archive(id: string): Promise<void> {
     await this.prisma.task.update({ where: { id }, data: { archived: true } }).catch(rethrowNotFound);
+    await this.afterTaskChange();
+  }
+
+  /**
+   * A task change touches the task lists of every user and the admin, and the active task
+   * count in every user's progress (architecture.md, "Redis"). The change is stored already,
+   * so a cache error must not answer 500; the entries expire within 10 minutes anyway.
+   */
+  private async afterTaskChange(): Promise<void> {
+    await this.cache.deleteGroup(CacheGroup.adminTasks, CacheGroup.availableTasks, CacheGroup.progress).catch((error: unknown) => {
+      this.logger.error(`Task list cache not deleted: ${error instanceof Error ? error.message : String(error)}`);
+    });
   }
 
   /** The average overall score of all results per task, rounded to an integer (spec 002, "Contracts"). */

@@ -108,6 +108,11 @@ Bodies:
 - `status` is the user's own status: `NEW` (no session on the task), `TRIED` (sessions, none `COMPLETED`), `SOLVED` (at least one `COMPLETED`). `bestScore` is the highest overall score of the user's results on the task, or null when the user has no result on it.
 - Archived tasks are not listed. Hidden notes are never in the response.
 
+Catalog cache (spec 002/R9). Every entry lives in Redis for at most 10 minutes:
+- `GET /api/modes`: key `cache:modes:<definitionVersion>`. The modes come from code, so only a new definition version changes them.
+- `GET /api/tasks/available`: one entry per user (`cache:available-tasks:<userId>`) with all active tasks, the own status and the best score. Filters and pages apply to this list. A task create, edit, archive or restore deletes the entries of all users. A new result, a new session, a session delete and an account delete of the user delete that user's entry.
+- `GET /api/tasks` (admin): one entry per query (`cache:admin-tasks:<query fields>`, with `mode`, `level`, `archived`, `search`, `page` and `limit`). A task create, edit, archive or restore, a new session, a session delete, a new result and an account delete delete all these entries, because they change the tasks, `sessionCount` or `averageScore`.
+
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
 
 Admin task catalog (spec 002/R3, R6, R7):
@@ -197,7 +202,7 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - `averageScore` is the average overall score of these results, rounded to an integer. `scoreChange` is the last overall score minus the first one, by result date. Both are null when the user has no result.
 - `solvedTasks` counts active (not archived) tasks with at least one `COMPLETED` session of the user, the same rule as the own status `SOLVED`. `activeTasks` counts all active tasks.
 - `criteria` has one item per criterion key that appears in the results, in the order the criteria first appear. `scores` are in result date order; `date` is the result date. A criterion that a session did not score has no entry for that session. `name` is the newest stored Polish name.
-- The response is cached per user in Redis (key `cache:progress:<userId>`) for at most 10 minutes. A new result of the user, a session delete and an account delete remove the entry.
+- The response is cached per user in Redis (key `cache:progress:<userId>`) for at most 10 minutes. A new result of the user, a session delete and an account delete remove the entry. A task create, edit, archive or restore removes the entries of all users, because `activeTasks` and `solvedTasks` can change.
 
 Evaluation (spec 007/R1 to R6, R9, R10):
 - After `session:status` `EVALUATING`, the server evaluates the session in the background. On success it stores the result, sets `COMPLETED` and sends `session:status` `COMPLETED`. When the evaluator gives two invalid answers (or two calls fail, or an unexpected error happens), it sets `EVALUATION_FAILED` and sends `session:status` `EVALUATION_FAILED`. The conversation and the boards stay.

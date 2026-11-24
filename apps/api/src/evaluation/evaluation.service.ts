@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { Cache } from '../cache/cache';
-import { progressCacheKey } from '../cache/cache-keys';
+import { availableTasksCacheKey, CacheGroup, progressCacheKey } from '../cache/cache-keys';
 import { findPhase } from '../catalog/definitions';
 import { Clock } from '../common/clock';
 import { EventBus } from '../events/event-bus';
@@ -174,7 +174,8 @@ export class EvaluationService extends EvaluationStarter implements OnApplicatio
 
   /**
    * Stores the result and sets COMPLETED, only while the session is still EVALUATING.
-   * Then deletes the user's progress cache (spec 008/R5).
+   * Then deletes the user's progress and available task entries and the admin task lists,
+   * which show the average score (spec 008/R5, 002/R9).
    */
   private async saveResult(sessionId: string, answer: EvaluatorAnswer): Promise<'COMPLETED' | undefined> {
     const userId = await this.prisma.$transaction(async (tx) => {
@@ -206,8 +207,11 @@ export class EvaluationService extends EvaluationStarter implements OnApplicatio
     });
     if (userId === undefined) return undefined;
     // The result is stored: a cache error must not turn it into EVALUATION_FAILED. The entry expires in 10 minutes anyway.
-    await this.cache.delete(progressCacheKey(userId)).catch((error: unknown) => {
-      this.logger.error(`Progress cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
+    await Promise.all([
+      this.cache.delete(progressCacheKey(userId), availableTasksCacheKey(userId)),
+      this.cache.deleteGroup(CacheGroup.adminTasks),
+    ]).catch((error: unknown) => {
+      this.logger.error(`Cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
     });
     return 'COMPLETED';
   }
