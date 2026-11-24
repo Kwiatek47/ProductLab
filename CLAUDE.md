@@ -31,6 +31,7 @@ Run them from the repository root. Node version: `.nvmrc`. Package manager: pnpm
 | Single test | `pnpm --filter api test -- health.controller` or `pnpm --filter web test -- App` |
 | Typecheck | `pnpm typecheck` |
 | Lint | `pnpm lint` |
+| Add the seed tasks (after `pnpm --filter api build`, safe to repeat) | `DATABASE_URL=... pnpm --filter api seed` |
 | New Prisma migration | `DATABASE_URL=... pnpm --filter api prisma:migrate --name <name>` |
 | Check that every schema change has a migration | `DATABASE_URL=... pnpm --filter api prisma:check` |
 

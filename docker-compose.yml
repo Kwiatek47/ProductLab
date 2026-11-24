@@ -39,6 +39,9 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-productlab}:${POSTGRES_PASSWORD:-productlab}@postgres:5432/${POSTGRES_DB:-productlab}
       REDIS_URL: redis://redis:6379
       PORT: "3000"
+      # Optional. Without the key the interviewer runs offline (docs/architecture.md, "Fixed rules").
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_INTERVIEWER_MODEL: ${OPENAI_INTERVIEWER_MODEL:-}
     # Only this computer can call api directly. Other clients go through web,
     # because api trusts the client address that nginx adds (spec 001/R10).
     ports:

@@ -5,6 +5,9 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { Clock } from '../src/common/clock';
+import { Random } from '../src/common/random';
+import { FakeLlmClient } from '../src/llm/fake-llm.client';
+import { LlmClient } from '../src/llm/llm.client';
 
 /** A clock that tests move forward by hand. */
 export class FakeClock implements Clock {
@@ -19,12 +22,39 @@ export class FakeClock implements Clock {
   }
 }
 
-/** The whole app with real PostgreSQL and Redis. Pass a clock to control time. */
-export async function createTestApp(clock?: Clock): Promise<INestApplication<App>> {
+/** A random source that always returns the same number. Tests change `value`. */
+export class FixedRandom extends Random {
+  constructor(public value = 0) {
+    super();
+  }
+
+  next(): number {
+    return this.value;
+  }
+}
+
+export interface TestOverrides {
+  random?: Random;
+  /** Default: a new FakeLlmClient. Tests never call the real OpenAI API. */
+  llm?: LlmClient;
+}
+
+/**
+ * The whole app with real PostgreSQL and Redis. Pass a clock to control time
+ * and `overrides` to replace other sources of change.
+ */
+export async function createTestApp(
+  clock?: Clock,
+  overrides: TestOverrides = {},
+): Promise<INestApplication<App>> {
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (clock) {
     builder = builder.overrideProvider(Clock).useValue(clock);
   }
+  if (overrides.random) {
+    builder = builder.overrideProvider(Random).useValue(overrides.random);
+  }
+  builder = builder.overrideProvider(LlmClient).useValue(overrides.llm ?? new FakeLlmClient());
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
   configureApp(app);

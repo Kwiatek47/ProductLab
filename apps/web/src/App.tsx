@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { api, ApiError, onUnauthorized, type User } from './api';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
+import { SessionPage } from './pages/SessionPage';
 
 type AuthState =
   | { status: 'loading' }
@@ -9,11 +11,10 @@ type AuthState =
   | { status: 'anonymous' }
   | { status: 'user'; user: User };
 
-const LOGIN_PATH = '/login';
-
 /**
- * App shell. Without a login session every page shows the login page at
- * /login (spec 001, "User interface"). After login the user goes to /.
+ * App shell with the routes: /login, / (home) and /sessions/:id.
+ * Without a login session every page goes to /login (spec 001, "User
+ * interface"). After login the user goes to /.
  */
 export function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
@@ -35,33 +36,44 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => {
-    const path = window.location.pathname;
-    if (auth.status === 'anonymous' && path !== LOGIN_PATH) {
-      window.history.replaceState(null, '', LOGIN_PATH);
-    } else if (auth.status === 'user' && path === LOGIN_PATH) {
-      window.history.replaceState(null, '', '/');
-    }
-  }, [auth.status]);
+  if (auth.status === 'loading') return <CenteredText text="Ładowanie…" />;
+  if (auth.status === 'offline') return <CenteredText text="Brak połączenia z serwerem." />;
 
-  switch (auth.status) {
-    case 'loading':
-      return <CenteredText text="Ładowanie…" />;
-    case 'offline':
-      return <CenteredText text="Brak połączenia z serwerem." />;
-    case 'anonymous':
-      return <LoginPage onLoggedIn={(user) => setAuth({ status: 'user', user })} />;
-    case 'user':
-      return (
-        <HomePage
-          user={auth.user}
-          onLogout={async () => {
-            await api.logout().catch(() => undefined);
-            setAuth({ status: 'anonymous' });
-          }}
+  const user = auth.status === 'user' ? auth.user : null;
+  const loggedIn = (page: ReactNode) => (user ? page : <Navigate to="/login" replace />);
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            user ? (
+              <Navigate to="/" replace />
+            ) : (
+              <LoginPage onLoggedIn={(loggedInUser) => setAuth({ status: 'user', user: loggedInUser })} />
+            )
+          }
         />
-      );
-  }
+        <Route
+          path="/"
+          element={loggedIn(
+            user && (
+              <HomePage
+                user={user}
+                onLogout={async () => {
+                  await api.logout().catch(() => undefined);
+                  setAuth({ status: 'anonymous' });
+                }}
+              />
+            ),
+          )}
+        />
+        <Route path="/sessions/:id" element={loggedIn(<SessionPage />)} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
 }
 
 function CenteredText({ text }: { text: string }) {

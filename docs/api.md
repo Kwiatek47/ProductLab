@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me` and the WebSocket login check. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -67,12 +67,29 @@ Bodies:
 
 | Method | Path | What it does | Codes |
 |---|---|---|---|
-| GET | `/api/modes` | Modes with phases and levels, for the session form | 200 |
+| GET | `/api/modes` | Modes with phases and levels, for the session form. No login needed. | 200 |
 | GET | `/api/tasks/available` | Active tasks for the logged-in user, filters `mode`, `level`, `status` (`NEW`, `TRIED`, `SOLVED`). Each item: id, title, text, modes, level, own status, best score. No hidden notes. | 200, 401 |
 | GET | `/api/tasks` | Task list, filters `mode`, `level`, `archived` | 200, 401, 403 |
 | POST | `/api/tasks` | Create a task | 201, 400, 401, 403 |
 | PUT | `/api/tasks/:id` | Update a task | 200, 400, 401, 403, 404 |
 | DELETE | `/api/tasks/:id` | Archive a task. It is not deleted. | 204, 401, 403, 404 |
+
+`GET /api/modes` returns (spec 002/R2):
+
+```json
+{
+  "definitionVersion": "2026-11-24.1",
+  "modes": [
+    {
+      "key": "SYSTEM_DESIGN",
+      "name": "System Design",
+      "phases": [{ "key": "system_design", "name": "Projekt systemu", "timeLimitSeconds": 900 }],
+      "totalSeconds": 900
+    }
+  ],
+  "levels": ["JUNIOR", "MID", "SENIOR"]
+}
+```
 
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
 
@@ -89,6 +106,14 @@ All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` r
 | GET | `/api/progress` | Progress statistics of the current user | 200, 401 |
 
 A session of another user returns 404, not 403. Nobody can check whether a session id exists.
+
+`POST /api/sessions` (spec 003):
+- Body: `{ mode, level, language?, liveNotes?, taskId? }`. `mode` is a mode key from `GET /api/modes`, `level` is `JUNIOR`, `MID` or `SENIOR`, `language` is `PL` or `EN` (default: the user's `defaultLanguage`), `liveNotes` is a boolean (default `true`). `taskId` comes with T09; until then it is an unknown field (400).
+- Response 201, the session summary: `{ id, status, mode, level, language, liveNotes, definitionVersion, createdAt, task: { id, number, title, text }, phases: [{ id, order, key, name, timeLimitSeconds, status }], totalSeconds }`. The task never has hidden notes. Phase `status` is `PENDING`, `ACTIVE` or `DONE`.
+- 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`.
+- 404 with message `no task` when no active task matches the mode and level.
+
+`DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
 
 ### HTTP codes
 
@@ -119,10 +144,10 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 
 | Event | Payload | What it does |
 |---|---|---|
-| `session:join` | `sessionId` | Joins the session. The acknowledgement contains the full state. Also used to resume after a page refresh. |
-| `session:start` | none | Starts the conversation. Only allowed in status `CREATED`. |
+| `session:join` | `{ sessionId }` | Joins the session. The acknowledgement data is the full state. Also used to resume after a page refresh or a reconnect. |
+| `session:start` | none | Starts the conversation. Only allowed in status `CREATED`. The acknowledgement data is the full state after the start. |
 | `board:update` | `phaseId`, `version`, `nodes`, `edges` | Full board state, sent 0.5 seconds after the last change. An older version is rejected. |
-| `message:send` | `text` (1 to 2000 characters) | Text message |
+| `message:send` | `{ text }` (1 to 2000 characters, not only spaces) | Text message. Only allowed in `IN_PROGRESS`. The acknowledgement data is the stored message, the same as in `message:new`. |
 | `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
 | `voice:output` | `enabled` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. |
 | `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
@@ -130,11 +155,15 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 
 The server detects silence and timers itself. The client does not send them.
 
+`session:start` and `message:send` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
+
+Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board`, `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only), `observations`, `pendingPhaseProposal` (null until T14) and `agentThinking`.
+
 ### Server to client
 
 | Event | Payload | Purpose |
 |---|---|---|
-| `session:state` | full session state | After joining and after reconnecting |
+| `session:state` | full session state | Not sent: the full state is the data of the `session:join` acknowledgement. The client joins again after a reconnect. |
 | `message:new` | `id`, `role` (`USER` or `AGENT`), `source` (`TEXT` or `VOICE`), `text`, `createdAt` | New message, including the text of the user's recording |
 | `agent:thinking` | `active` (true or false) | "Agent is thinking" indicator |
 | `agent:audio` | `messageId`, `audio` | Agent voice to play |
@@ -158,6 +187,7 @@ Used in acknowledgements `{ ok: false, error: { code, message } }` and in the `e
 | `INVALID_STATE` | The event is not allowed in the current status or phase, for example a second `session:start`. |
 | `STALE_BOARD_VERSION` | `board:update` with a version that is not the next one. The client reloads the state. |
 | `VOICE_FAILED` | Speech to text failed or returned no text. |
+| `INTERNAL_ERROR` | Unexpected server error. The server logs it. |
 
 ## Course grading coverage
 

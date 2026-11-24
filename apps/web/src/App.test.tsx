@@ -1,7 +1,16 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { App } from './App';
-import { jsonResponse, stubFetch, testUser } from './test-helpers';
+import { createdState, FakeSessionSocket, jsonResponse, stubFetch, testModes, testUser } from './test-helpers';
+
+let socket: FakeSessionSocket;
+
+vi.mock('./session-socket', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./session-socket')>()),
+  openSessionSocket: () => socket,
+}));
+
+const modes = () => jsonResponse(200, testModes);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -19,7 +28,7 @@ describe('App', () => {
   });
 
   it('shows the home page with initials and "Wyloguj" for a logged-in user', async () => {
-    stubFetch({ 'GET /api/auth/me': () => jsonResponse(200, testUser) });
+    stubFetch({ 'GET /api/auth/me': () => jsonResponse(200, testUser), 'GET /api/modes': modes });
 
     render(<App />);
 
@@ -30,6 +39,7 @@ describe('App', () => {
   it('returns to the login page after "Wyloguj"', async () => {
     const fetch = stubFetch({
       'GET /api/auth/me': () => jsonResponse(200, testUser),
+      'GET /api/modes': modes,
       'POST /api/auth/logout': () => new Response(null, { status: 204 }),
     });
     render(<App />);
@@ -44,6 +54,7 @@ describe('App', () => {
     stubFetch({
       'GET /api/auth/me': () => jsonResponse(401, { statusCode: 401 }),
       'POST /api/auth/login': () => jsonResponse(200, testUser),
+      'GET /api/modes': modes,
     });
     render(<App />);
 
@@ -53,6 +64,30 @@ describe('App', () => {
 
     expect(await screen.findByRole('button', { name: 'Wyloguj' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/');
+  });
+
+  it('opens the session screen at /sessions/:id and joins that session', async () => {
+    socket = new FakeSessionSocket();
+    socket.respond('session:join', () => createdState);
+    stubFetch({ 'GET /api/auth/me': () => jsonResponse(200, testUser) });
+    window.history.replaceState(null, '', '/sessions/session-1');
+
+    render(<App />);
+    await screen.findByText('Ładowanie sesji…');
+    await act(() => socket.connect());
+
+    expect(await screen.findByRole('button', { name: 'Zaczynamy' })).toBeInTheDocument();
+    expect(socket.sent[0]).toEqual({ event: 'session:join', payload: { sessionId: 'session-1' } });
+  });
+
+  it('sends a visitor from /sessions/:id to /login', async () => {
+    stubFetch({ 'GET /api/auth/me': () => jsonResponse(401, { statusCode: 401 }) });
+    window.history.replaceState(null, '', '/sessions/session-1');
+
+    render(<App />);
+
+    expect(await screen.findByRole('tab', { name: 'Logowanie' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/login');
   });
 
   it('shows a server error, not the login page, when GET /api/auth/me returns 503', async () => {
