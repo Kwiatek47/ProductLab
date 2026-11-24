@@ -113,7 +113,8 @@ During a System Design session the user draws components and connections, the ag
 - `/code-review` (medium) on the branch found 6 issues. Fixed: an endless resend after a failed `board:update`, a send after the board became read-only, and "Usuń" removing only one of several selected elements. The other 3 are in "Open issues".
 
 ### Open issues
-- Per-session harness memory (`OwnTurnTriggers` state and the last seen board) is never removed. T07 should clean it up at session end (see below).
+- Per-session harness memory (`OwnTurnTriggers` state and the last seen board) is removed only by `HarnessService.stop` (account delete, after the merge of T19). T07 should call `stop` or the same cleanup at session end (see below).
+- After the merge of T09, T10 and T19: account delete also deletes `live-board:<sessionId>` and cancels the pending board save (`BoardsService.forget`, test "leaves no rows and no Redis keys of the user..." in `test/account.e2e-spec.ts`).
 - An own turn that makes no call (the board change was undone within 10 s) still counts for the 20 s spacing. Small; not fixed.
 - A graceful shutdown cancels pending board saves. The board stays in Redis, so nothing is lost unless Redis is lost too. T07 and T14 save at session end and phase change.
 - After an API restart, the first turn sees the whole board as "added", because the last seen board is in process memory.
