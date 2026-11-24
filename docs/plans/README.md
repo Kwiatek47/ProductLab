@@ -1,7 +1,17 @@
 # Implementation plans
 
-A plan says HOW to build a feature from an approved spec.
+The plan says HOW to build the features from the specs in [../specs/](../specs/README.md). It has three parts.
 
-- One plan per spec: `docs/plans/NNN-short-name.md`, with the same number and name as the file in [../specs/](../specs/README.md).
-- A plan is written only for a spec with status `approved`.
-- A plan splits the work into small steps. Each step lists the files to change and how to check it (a test or a command).
+| File | Content | Written by |
+|---|---|---|
+| [map.md](map.md) | Decision areas, what is decided and what is open. | `/wayfinder` |
+| [execution-plan.md](execution-plan.md) | Dependency graph, waves, parallel groups, integration points, ticket table, longest chain. | `/to-tickets` |
+| `tickets/TNN-short-name.md` | One vertical slice: goal, scope, acceptance criteria, test boundaries, handoff. | `/to-tickets`, then `/handoff` |
+
+## Rules
+
+- A ticket cites the spec requirements and acceptance criteria it covers. Every acceptance criterion belongs to exactly one ticket.
+- A ticket stays blocked until every spec it cites has status `approved`.
+- Ticket status lives in the ticket header: `todo`, `in-progress`, `in-review`, `done`.
+- Generated parts of `execution-plan.md` (graph and table) come from `node .claude/skills/to-tickets/dag.mjs sync`. Do not edit them by hand.
+- `node .claude/skills/to-tickets/dag.mjs check` must pass after every change to a ticket header.

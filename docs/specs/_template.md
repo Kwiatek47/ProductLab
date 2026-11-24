@@ -3,6 +3,7 @@
 - Status: `draft`
 - Date: YYYY-MM-DD
 - Features from [product.md](../product.md): F?
+- Requirements from [requirements.md](../requirements.md): FR?, NFR?
 
 ## Goal
 
@@ -24,6 +25,10 @@ What this spec deliberately does not cover.
 
 - R1:
 - R2:
+
+## User interface
+
+Screens and states from the UI design, by artboard name. Describe behaviour, not pixels. Delete this section if the feature has no screen.
 
 ## Contracts
 

@@ -6,7 +6,7 @@ Every feature has a spec before implementation. A spec says WHAT to build and ho
 
 1. One feature, one file: `docs/specs/NNN-short-name.md`. `NNN` is the next number, starting at `001`. The name is lowercase with hyphens. Example: `001-auth.md`.
 2. A new file starts as a copy of [_template.md](_template.md).
-3. The implementation plan has the same number and name: `docs/plans/NNN-short-name.md`.
+3. The work is split into tickets in `docs/plans/tickets/`. Each ticket cites the requirements (`005/R3`) and acceptance criteria (`005/A4`) it covers.
 4. Every acceptance criterion must be checkable by a test or by a concrete manual step.
 5. A spec contains no code. It may contain contracts: endpoints, WebSocket events, data models. Start from [../api.md](../api.md). If the spec changes a contract, update `api.md` in the same change.
 6. Unanswered questions go to the "Open questions" section. Implementation does not start while that section has items.
@@ -25,12 +25,21 @@ Only the project author changes the status to `approved`.
 ## Order of work
 
 1. Spec (`draft`), questions to the author, approval (`approved`).
-2. Implementation plan in `docs/plans/`.
-3. Implementation in small steps, with tests.
+2. Tickets and the execution plan in `docs/plans/` (`/to-tickets`).
+3. Implementation ticket by ticket, with tests (`/implement-spec`, `/implement`).
 4. Check of every acceptance criterion. Status change to `implemented`.
 
 ## Spec list
 
 | No. | Feature | Status |
 |---|---|---|
-| | | |
+| [001](001-auth.md) | Account and login | `draft` |
+| [002](002-catalog-admin.md) | Catalog and admin panel | `draft` |
+| [003](003-session-setup.md) | Session setup | `draft` |
+| [004](004-whiteboard.md) | Whiteboard | `draft` |
+| [005](005-live-interview.md) | Live interview | `draft` |
+| [006](006-voice.md) | Voice conversation | `draft` |
+| [007](007-evaluation.md) | Session evaluation | `draft` |
+| [008](008-history-progress.md) | History and progress | `draft` |
+
+Tickets that implement these specs are in [../plans/execution-plan.md](../plans/execution-plan.md).

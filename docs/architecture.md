@@ -89,7 +89,7 @@ Principle: code controls the interview flow, the AI only talks. Evaluation is a 
 | Board translator | Code | Turns the React Flow board into short text: elements by type, connections, unconnected elements, and a list of changes since the last turn. Moving or resizing an element is not a change. |
 | Interview plan | Code | Tracks the phase, the time, the topics already covered and the planned requirements. Decides when to release a planned requirement. Gives the interviewer one hint per turn. |
 | Interviewer | AI, 1 call per turn | Returns one structured answer: `say` (text for the user, may be empty), `notes` (live notes), `coveredTopics`, `requestPhaseChange`. Code and the user decide if the phase really changes. |
-| Evaluator | AI, 1 call per session | Runs after the session. Scores each criterion from the conversation and the boards. |
+| Evaluator | AI, 1 call per session | Runs after the session. Scores each criterion from the conversation and the boards. It does not see the live notes. Code calculates the overall score. |
 
 **Triggers.** A user message, a board change (grouped 10 seconds after the last change), silence (60 seconds) and the phase timer go to the session queue. The agent speaks on its own at most once every 20 seconds and never while the user is recording. The agent always answers a question from the user.
 
@@ -200,6 +200,11 @@ The core runs one API instance. These interfaces allow a later change without to
 
 The author decides these. Do not assume an answer. Record the decision in this file.
 
-- OpenAI and ElevenLabs models.
-- Deployment target.
-- Does the evaluator see the interviewer's live notes? Proposal: no, so the result is independent. Downside: a live note may praise something the result later criticises.
+- OpenAI and ElevenLabs models. Ticket T02 in the execution plan.
+- Deployment target. Ticket T03 in the execution plan.
+
+## Decision log
+
+| Date | Decision |
+|---|---|
+| 2026-11-24 | The evaluator does not see the interviewer's live notes. The result stays independent. A live note may disagree with the result; this is accepted. |

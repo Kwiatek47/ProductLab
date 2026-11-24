@@ -34,24 +34,29 @@ REST handles resources. WebSocket handles only the live session.
 | GET | `/api/auth/me` | Current user | 200, 401 |
 | PUT | `/api/users/me` | Update profile: display name, default conversation language | 200, 400, 401 |
 | DELETE | `/api/users/me` | Delete the account and all its data | 204, 401 |
+| GET | `/api/users` | User list for the admin: id, display name, email, role, created date, number of sessions | 200, 401, 403 |
+| PUT | `/api/users/:id/role` | Change the role of another user: `role` (`USER` or `ADMIN`) | 200, 400, 401, 403, 404, 409 own role |
+
+`/api/users` and `/api/users/:id/role` need the `ADMIN` role. An admin cannot change their own role, so the app always keeps at least one admin.
 
 ### Catalog
 
 | Method | Path | What it does | Codes |
 |---|---|---|---|
 | GET | `/api/modes` | Modes with phases and levels, for the session form | 200 |
+| GET | `/api/tasks/available` | Active tasks for the logged-in user, filters `mode`, `level`, `status` (`NEW`, `TRIED`, `SOLVED`). Each item: id, title, text, modes, level, own status, best score. No hidden notes. | 200, 401 |
 | GET | `/api/tasks` | Task list, filters `mode`, `level`, `archived` | 200, 401, 403 |
 | POST | `/api/tasks` | Create a task | 201, 400, 401, 403 |
 | PUT | `/api/tasks/:id` | Update a task | 200, 400, 401, 403, 404 |
 | DELETE | `/api/tasks/:id` | Archive a task. It is not deleted. | 204, 401, 403, 404 |
 
-All `/api/tasks` operations need the `ADMIN` role. A regular user does not choose a task. The system picks one when it creates a session.
+All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
 
 ### Sessions and results
 
 | Method | Path | What it does | Codes |
 |---|---|---|---|
-| POST | `/api/sessions` | Create a session: mode, level, language, live notes on or off. Picks a task. | 201, 400, 401, 409 active session exists |
+| POST | `/api/sessions` | Create a session: mode, level, language, live notes on or off, optional `taskId`. Without `taskId` the system picks a random task. | 201, 400 task does not support the mode, 401, 404 task not found or archived, 409 active session exists |
 | GET | `/api/sessions` | Own session history, filter `status` | 200, 401 |
 | GET | `/api/sessions/:id` | Details: task, phases, boards, conversation, requirements, live notes | 200, 401, 404 |
 | DELETE | `/api/sessions/:id` | Delete a session from the history | 204, 401, 404, 409 session in progress |
@@ -104,10 +109,10 @@ The server detects silence and timers itself. The client does not send them.
 | Event | Payload | Purpose |
 |---|---|---|
 | `session:state` | full session state | After joining and after reconnecting |
-| `message:new` | `id`, `role` (`USER` or `AGENT`), `text`, `createdAt` | New message, including the text of the user's recording |
+| `message:new` | `id`, `role` (`USER` or `AGENT`), `source` (`TEXT` or `VOICE`), `text`, `createdAt` | New message, including the text of the user's recording |
 | `agent:thinking` | `active` (true or false) | "Agent is thinking" indicator |
 | `agent:audio` | `messageId`, `audio` | Agent voice to play |
-| `observation:new` | `criterion`, `sentiment`, `text` | Live note for the panel |
+| `observation:new` | `criterion`, `sentiment` (`POSITIVE` or `NEGATIVE`), `text` | Live note for the panel |
 | `requirement:new` | `id`, `text` | New requirement for the list next to the board |
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |
 | `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
@@ -115,15 +120,28 @@ The server detects silence and timers itself. The client does not send them.
 | `session:status` | `status` | Status change, for example `EVALUATING` or `COMPLETED` |
 | `error` | `code`, `message` | Error not linked to a specific client event |
 
+### Error codes
+
+Used in acknowledgements `{ ok: false, error: { code, message } }` and in the `error` event.
+
+| Code | When |
+|---|---|
+| `UNAUTHORIZED` | No valid login session. The connection is closed. |
+| `NOT_FOUND` | The session does not exist or belongs to another user. |
+| `VALIDATION_FAILED` | The payload breaks the contract. |
+| `INVALID_STATE` | The event is not allowed in the current status or phase, for example a second `session:start`. |
+| `STALE_BOARD_VERSION` | `board:update` with a version that is not the next one. The client reloads the state. |
+| `VOICE_FAILED` | Speech to text failed or returned no text. |
+
 ## Course grading coverage
 
 | Criterion | Points | Covered by |
 |---|---|---|
-| GET, POST, PUT, DELETE | 3 | Account, tasks, sessions. `PUT /api/users/me`, `PUT /api/tasks/:id`. |
+| GET, POST, PUT, DELETE | 3 | Account, tasks, sessions. `PUT /api/users/me`, `PUT /api/tasks/:id`, `PUT /api/users/:id/role`. |
 | HTTP codes | 3 | 11 codes, see "HTTP codes" |
 | Authentication and authorization | 3 | Login cookie, `ADMIN` role, access only to own sessions |
 | Protection against basic attacks | 3 | Input validation, Prisma parameterized queries, `httpOnly` cookie, rate limit |
-| Caching | 3 | `GET /api/modes`, `GET /api/tasks`, `GET /api/progress` |
+| Caching | 3 | `GET /api/modes`, `GET /api/tasks`, `GET /api/tasks/available`, `GET /api/progress` |
 | Dynamic updates without page reload | 2 | WebSocket API |
 | User feedback | 2 | One error format, `agent:thinking`, `timer:warning`, `session:status` |
 | View update after data changes | 3 | Server events update the session screen. Status changes update history and result views. |
