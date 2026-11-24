@@ -19,7 +19,7 @@ Status on 2026-11-24: `apps/api` and `apps/web` are skeletons with a health chec
 | Package manager | pnpm with workspaces, no extra monorepo tool |
 | Tests | Jest for `api`, Vitest for `web` |
 | Runtime | Node.js 24 (`.nvmrc`), TypeScript 6 |
-| Static files in Docker | nginx in the `web` image (added 2026-11-24, serves the built frontend and forwards `/api` and `/socket.io` to `api`) |
+| Static files in Docker | nginx in the `web` image (approved by the author on 2026-11-24, serves the built frontend and forwards `/api` and `/socket.io` to `api`) |
 
 Do not add technology outside this table without the author's approval. The stack is part of the registered project topic.
 
