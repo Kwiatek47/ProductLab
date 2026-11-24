@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, type ModesResponse, type User } from '../api';
 import { ActiveSessionBanner } from '../home/ActiveSessionBanner';
+import { ProgressTab } from '../home/ProgressTab';
 import { QuickStartTab } from '../home/QuickStartTab';
 import { TaskListTab } from '../home/TaskListTab';
 import { initials } from '../initials';
@@ -16,10 +17,11 @@ interface HomePageProps {
   onAccountDeleted: () => void;
 }
 
-/** Tabs of the home page. T13 adds "Historia", T18 adds "Postępy". */
+/** Tabs of the home page. T13 adds "Historia". */
 const TABS = [
   { key: 'tasks', label: 'Zadania' },
   { key: 'quick-start', label: 'Szybki start' },
+  { key: 'progress', label: 'Postępy' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -112,6 +114,7 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
             {key === 'quick-start' && (
               <QuickStartTab modes={modes} modesFailed={modesFailed} defaultLanguage={user.defaultLanguage} />
             )}
+            {key === 'progress' && <ProgressTab />}
           </div>
         ))}
       </main>

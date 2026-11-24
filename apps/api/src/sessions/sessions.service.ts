@@ -1,4 +1,6 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cache } from '../cache/cache';
+import { progressCacheKey } from '../cache/cache-keys';
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
@@ -34,6 +36,8 @@ export const ACTIVE_STATUSES = ['CREATED', 'IN_PROGRESS'] as const;
  */
 @Injectable()
 export class SessionsService {
+  private readonly logger = new Logger(SessionsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogService,
@@ -41,6 +45,7 @@ export class SessionsService {
     private readonly clock: Clock,
     private readonly boards: BoardsService,
     private readonly coveredTopics: CoveredTopicsStore,
+    private readonly cache: Cache,
   ) {}
 
   /** Creates a session on a random task with one phase row per phase of the mode (spec 003/R1, R3, R5, R6). */
@@ -91,7 +96,14 @@ export class SessionsService {
     const { count } = await this.prisma.session.deleteMany({
       where: { id: sessionId, userId, status: 'CREATED' },
     });
-    if (count > 0) return;
+    if (count > 0) {
+      // A delete changes the progress of the user (spec 008/R5). The session is gone already,
+      // so a cache error must not answer 500; the entry expires within 10 minutes anyway.
+      await this.cache.delete(progressCacheKey(userId)).catch((error: unknown) => {
+        this.logger.error(`Progress cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
+      });
+      return;
+    }
     await this.assertOwner(userId, sessionId);
     throw new ConflictException('Only a CREATED session can be deleted');
   }
