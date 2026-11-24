@@ -52,6 +52,25 @@ describe('LoginPage', () => {
       });
     });
 
+    it('shows the wrong password error when the API rejects a too long password', async () => {
+      stubFetch({
+        'POST /api/auth/login': () =>
+          jsonResponse(400, {
+            statusCode: 400,
+            error: 'Bad Request',
+            message: 'Validation failed',
+            details: [{ field: 'password', message: 'must have 1 to 72 characters' }],
+          }),
+      });
+      render(<LoginPage onLoggedIn={vi.fn()} />);
+
+      type('E-mail', 'anna@example.com');
+      type('Hasło', 'x'.repeat(80));
+      fireEvent.click(screen.getByRole('button', { name: 'Zaloguj się' }));
+
+      expect(await screen.findByText('Nieprawidłowy e-mail lub hasło.')).toBeInTheDocument();
+    });
+
     it('checks the fields before sending and shows the errors under them', () => {
       const fetch = stubFetch({});
       render(<LoginPage onLoggedIn={vi.fn()} />);

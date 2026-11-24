@@ -116,6 +116,7 @@ describe('Account (real PostgreSQL and Redis)', () => {
       ['a 73-character password', { password: 'x'.repeat(73) }, 'password'],
       ['an empty display name', { displayName: '' }, 'displayName'],
       ['a 41-character display name', { displayName: 'x'.repeat(41) }, 'displayName'],
+      ['a display name of only spaces', { displayName: '   ' }, 'displayName'],
       ['an unknown field', { role: 'ADMIN' }, 'role'],
     ])('returns 400 with one details entry for %s', async (_case, change, field) => {
       const body = { email: uniqueEmail(), password, displayName: 'Anna', ...change };

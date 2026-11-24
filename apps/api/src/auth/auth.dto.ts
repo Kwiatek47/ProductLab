@@ -1,4 +1,4 @@
-import { IsEmail, IsString, Length } from 'class-validator';
+import { IsEmail, IsString, Length, Matches } from 'class-validator';
 
 /** Body of POST /api/auth/register (spec 001/R1). */
 export class RegisterDto {
@@ -11,6 +11,7 @@ export class RegisterDto {
 
   @IsString({ message: 'must be a string' })
   @Length(1, 40, { message: 'must have 1 to 40 characters' })
+  @Matches(/\S/, { message: 'must not be blank' })
   displayName!: string;
 }
 

@@ -17,7 +17,7 @@ const wrongCredentials = 'Wrong email or password';
 @Injectable()
 export class AuthService {
   /** Verified when the email is unknown, so both 401 answers take the same time. */
-  private readonly dummyHash = hash('dummy password for unknown emails');
+  private dummyHash: Promise<string> | undefined;
 
   constructor(
     private readonly users: UsersService,
@@ -38,11 +38,17 @@ export class AuthService {
   /** Wrong email and wrong password give the same 401 (spec 001/R3). */
   async login(dto: LoginDto, previousLoginSessionId?: string): Promise<Authenticated> {
     const user = await this.users.findByEmail(dto.email);
+    this.dummyHash ??= hash('dummy password for unknown emails');
     const valid = await verify(user?.passwordHash ?? (await this.dummyHash), dto.password);
     if (!user || !valid) {
       throw new UnauthorizedException(wrongCredentials);
     }
     return this.startLoginSession(toPublicUser(user), previousLoginSessionId);
+  }
+
+  /** False when the login session was deleted, for example by a logout. */
+  isLoginSessionActive(loginSessionId: string): Promise<boolean> {
+    return this.loginSessions.exists(loginSessionId);
   }
 
   async logout(loginSessionId: string | undefined): Promise<void> {

@@ -25,7 +25,8 @@ export function App() {
       .then((user) => active && setAuth({ status: 'user', user }))
       .catch((error: unknown) => {
         if (!active) return;
-        setAuth({ status: error instanceof ApiError ? 'anonymous' : 'offline' });
+        const anonymous = error instanceof ApiError && error.status === 401;
+        setAuth({ status: anonymous ? 'anonymous' : 'offline' });
       });
     const unsubscribe = onUnauthorized(() => setAuth({ status: 'anonymous' }));
     return () => {

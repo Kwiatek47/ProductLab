@@ -44,8 +44,18 @@ export class LoginSessionStore {
       return undefined;
     }
     // XX: never bring back a login session that a parallel logout deleted.
-    await this.redis.set(loginSessionKey(id), this.value(stored.userId), 'EX', LOGIN_SESSION_TTL_SECONDS, 'XX');
-    return stored.userId;
+    const extended = await this.redis.set(
+      loginSessionKey(id),
+      this.value(stored.userId),
+      'EX',
+      LOGIN_SESSION_TTL_SECONDS,
+      'XX',
+    );
+    return extended ? stored.userId : undefined;
+  }
+
+  async exists(id: string): Promise<boolean> {
+    return (await this.redis.exists(loginSessionKey(id))) === 1;
   }
 
   async delete(id: string): Promise<void> {

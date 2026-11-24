@@ -48,7 +48,7 @@ function errorsFromApi(mode: Mode, error: unknown): Errors {
       if (field === 'displayName') errors.displayName = messages.displayName;
       else if (field === 'email') errors.email = messages.email;
       else if (field === 'password') {
-        errors.password = mode === 'register' ? messages.passwordLength : messages.passwordMissing;
+        errors.password = mode === 'register' ? messages.passwordLength : messages.wrongCredentials;
       } else errors.form = messages.unknown;
     }
     return errors;

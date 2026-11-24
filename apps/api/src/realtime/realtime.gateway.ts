@@ -51,7 +51,12 @@ export class RealtimeGateway implements OnGatewayInit<Server>, OnGatewayConnecti
   }
 
   async handleConnection(socket: AuthenticatedSocket): Promise<void> {
-    await socket.join(roomOf(socket.data.auth.loginSessionId));
+    const { loginSessionId } = socket.data.auth;
+    await socket.join(roomOf(loginSessionId));
+    // A logout between the handshake and the join did not reach this socket.
+    if (!(await this.authService.isLoginSessionActive(loginSessionId))) {
+      socket.disconnect(true);
+    }
   }
 }
 

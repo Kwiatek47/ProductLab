@@ -55,6 +55,15 @@ describe('App', () => {
     expect(window.location.pathname).toBe('/');
   });
 
+  it('shows a server error, not the login page, when GET /api/auth/me returns 503', async () => {
+    stubFetch({ 'GET /api/auth/me': () => jsonResponse(503, { statusCode: 503 }) });
+
+    render(<App />);
+
+    expect(await screen.findByText('Brak połączenia z serwerem.')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Logowanie' })).not.toBeInTheDocument();
+  });
+
   it('shows an error when the server does not answer', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
 
