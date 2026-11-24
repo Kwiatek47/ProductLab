@@ -24,6 +24,14 @@ REST handles resources. WebSocket handles only the live session.
 
 ## REST API
 
+### Health
+
+| Method | Path | What it does | Codes |
+|---|---|---|---|
+| GET | `/api/health` | Checks PostgreSQL and Redis. No login needed. Used by Docker and CI. | 200, 503 |
+
+Response 200: `{ "status": "ok", "database": "up", "redis": "up" }`. Response 503 uses the common error format. The message names the dependency that is down, for example `"database: down, redis: up"`.
+
 ### Account
 
 | Method | Path | What it does | Codes |

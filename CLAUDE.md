@@ -19,17 +19,22 @@ Read the other documents when you need them:
 
 ## Commands
 
-The application code does not exist yet, so there are no commands. Do not guess them. After scaffolding `apps/web` and `apps/api`, write the exact commands here and delete this paragraph.
+Run them from the repository root. Node version: `.nvmrc`. Package manager: pnpm (version in `package.json`, enable it with `corepack enable`).
 
 | Purpose | Command |
 |---|---|
-| Install dependencies | to be added |
-| Run locally (web, api, databases) | to be added |
-| Tests | to be added |
-| Single test | to be added |
-| Typecheck | to be added |
-| Lint | to be added |
-| Prisma migration | to be added |
+| Install dependencies | `pnpm install` |
+| Run the whole app in Docker (http://localhost:8080) | `docker compose up --build` |
+| Only PostgreSQL and Redis, for tests and local runs | `docker compose up -d postgres redis` |
+| Tests (all apps) | `pnpm test` |
+| Integration tests of `api` (need PostgreSQL and Redis) | `DATABASE_URL=postgresql://productlab:productlab@localhost:5432/productlab REDIS_URL=redis://localhost:6379 pnpm --filter api test:e2e` |
+| Single test | `pnpm --filter api test -- health.controller` or `pnpm --filter web test -- App` |
+| Typecheck | `pnpm typecheck` |
+| Lint | `pnpm lint` |
+| New Prisma migration | `DATABASE_URL=... pnpm --filter api prisma:migrate --name <name>` |
+| Check that every schema change has a migration | `DATABASE_URL=... pnpm --filter api prisma:check` |
+
+CI/CD: `.github/workflows/ci-cd.yml`, described in `docs/architecture.md`.
 
 ## How to work
 
