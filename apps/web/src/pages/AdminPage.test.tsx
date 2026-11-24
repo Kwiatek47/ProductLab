@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, vi } from 'vitest';
-import type { AdminTask } from '../api';
+import type { AdminTask, AdminUser } from '../api';
 import { jsonResponse, testModes, testUser } from '../test-helpers';
 import { AdminPage } from './AdminPage';
 
@@ -26,6 +26,22 @@ function task(change: Partial<AdminTask>): AdminTask {
   };
 }
 
+function adminUser(change: Partial<AdminUser>): AdminUser {
+  return {
+    id: 'user-2',
+    email: 'jan@example.com',
+    displayName: 'Jan Kowalski',
+    role: 'USER',
+    createdAt: '2026-11-24T10:00:00.000Z',
+    sessionCount: 0,
+    ...change,
+  };
+}
+
+/** The logged-in admin as the users section lists them. */
+const meListed = adminUser({ id: admin.id, email: admin.email, displayName: admin.displayName, role: 'ADMIN', sessionCount: 2 });
+const jan = adminUser({ id: 'user-2', displayName: 'Jan Kowalski', email: 'jan@example.com', sessionCount: 5 });
+
 interface SentRequest {
   method: string;
   url: string;
@@ -36,8 +52,18 @@ interface SentRequest {
  * An in-memory api for the admin page: GET /api/modes and the admin task
  * endpoints with the filters of docs/api.md. `sent` records every request.
  */
-function fakeApi(initial: AdminTask[], options: { createAnswer?: () => Response; modesAnswer?: () => Response } = {}) {
+interface FakeApiOptions {
+  createAnswer?: () => Response;
+  modesAnswer?: () => Response;
+  /** Default: the logged-in admin only. */
+  users?: AdminUser[];
+  usersAnswer?: () => Response;
+  roleAnswer?: () => Response | Promise<Response>;
+}
+
+function fakeApi(initial: AdminTask[], options: FakeApiOptions = {}) {
   let tasks = [...initial];
+  let users = [...(options.users ?? [meListed])];
   const sent: SentRequest[] = [];
   const fetch = vi.fn((url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
@@ -62,6 +88,18 @@ function fakeApi(initial: AdminTask[], options: { createAnswer?: () => Response;
       );
       const items = matching.slice((page - 1) * limit, page * limit);
       return Promise.resolve(jsonResponse(200, { items, total: matching.length, page, limit }));
+    }
+    if (method === 'GET' && pathname === '/api/users') {
+      if (options.usersAnswer) return Promise.resolve(options.usersAnswer());
+      const limit = Number(searchParams.get('limit') ?? 20);
+      const page = Number(searchParams.get('page') ?? 1);
+      const items = users.slice((page - 1) * limit, page * limit);
+      return Promise.resolve(jsonResponse(200, { items, total: users.length, page, limit }));
+    }
+    if (method === 'PUT' && pathname.startsWith('/api/users/')) {
+      if (options.roleAnswer) return Promise.resolve(options.roleAnswer());
+      users = users.map((item) => (item.id === id ? { ...item, ...(body as Partial<AdminUser>) } : item));
+      return Promise.resolve(jsonResponse(200, users.find((item) => item.id === id)));
     }
     if (method === 'POST' && pathname === '/api/tasks') {
       if (options.createAnswer) return Promise.resolve(options.createAnswer());
@@ -89,6 +127,11 @@ function renderAdmin() {
       <AdminPage user={admin} />
     </MemoryRouter>,
   );
+}
+
+/** The role switch of one user in the users section. */
+async function roleSwitch(displayName: string): Promise<HTMLElement> {
+  return screen.findByRole('group', { name: `Rola: ${displayName}` });
 }
 
 async function catalogRows(): Promise<HTMLElement[]> {
@@ -358,5 +401,121 @@ describe('AdminPage task form', () => {
 
     expect(await within(newForm).findByText('Wybierz co najmniej jeden tryb.')).toBeInTheDocument();
     expect(within(newForm).getByRole('group', { name: 'Tryby' })).toHaveAccessibleDescription('Wybierz co najmniej jeden tryb.');
+  });
+});
+
+describe('AdminPage users', () => {
+  it('shows the user count and each user with initials, name, email, session count and role', async () => {
+    fakeApi([shortener], { users: [meListed, jan] });
+
+    renderAdmin();
+
+    expect(await screen.findByText('Użytkownicy: 2')).toBeInTheDocument();
+    const list = await screen.findByRole('list', { name: 'Użytkownicy' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items).toHaveLength(2);
+    const janItem = items[1] as HTMLElement;
+    expect(janItem).toHaveTextContent('JK');
+    expect(janItem).toHaveTextContent('Jan Kowalski');
+    expect(janItem).toHaveTextContent('jan@example.com');
+    expect(janItem).toHaveTextContent('Sesje: 5');
+    const janSwitch = await roleSwitch('Jan Kowalski');
+    expect(within(janSwitch).getByRole('button', { name: 'USER' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(janSwitch).getByRole('button', { name: 'ADMIN' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('disables the own role switch', async () => {
+    fakeApi([shortener], { users: [meListed, jan] });
+
+    renderAdmin();
+
+    const own = await roleSwitch(admin.displayName);
+    expect(within(own).getByRole('button', { name: 'ADMIN' })).toBeDisabled();
+    expect(within(own).getByRole('button', { name: 'USER' })).toBeDisabled();
+    expect(within(own).getByRole('button', { name: 'ADMIN' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Nie możesz zmienić własnej roli.')).toBeInTheDocument();
+    expect(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'ADMIN' })).toBeEnabled();
+  });
+
+  it('changes the role of another user with the switch', async () => {
+    const { sent } = fakeApi([shortener], { users: [meListed, jan] });
+    renderAdmin();
+
+    fireEvent.click(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'ADMIN' }));
+
+    await vi.waitFor(() =>
+      expect(within(screen.getByRole('group', { name: 'Rola: Jan Kowalski' })).getByRole('button', { name: 'ADMIN' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      ),
+    );
+    expect(sent).toContainEqual({ method: 'PUT', url: '/api/users/user-2/role', body: { role: 'ADMIN' } });
+    expect(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'USER' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('disables every role switch while a change is sent', async () => {
+    const ewa = adminUser({ id: 'user-3', displayName: 'Ewa Lis', email: 'ewa@example.com' });
+    let answer: (response: Response) => void = () => undefined;
+    fakeApi([shortener], {
+      users: [meListed, jan, ewa],
+      roleAnswer: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    renderAdmin();
+
+    fireEvent.click(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'ADMIN' }));
+
+    expect(within(await roleSwitch('Ewa Lis')).getByRole('button', { name: 'ADMIN' })).toBeDisabled();
+    answer(jsonResponse(200, { ...jan, role: 'ADMIN' }));
+    await vi.waitFor(() =>
+      expect(within(screen.getByRole('group', { name: 'Rola: Ewa Lis' })).getByRole('button', { name: 'ADMIN' })).toBeEnabled(),
+    );
+  });
+
+  it('does not send a request when the pressed role is clicked again', async () => {
+    const { sent } = fakeApi([shortener], { users: [meListed, jan] });
+    renderAdmin();
+
+    fireEvent.click(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'USER' }));
+
+    expect(sent.filter((request) => request.method === 'PUT')).toEqual([]);
+  });
+
+  it('shows an error and keeps the old role when the change fails', async () => {
+    fakeApi([shortener], {
+      users: [meListed, jan],
+      roleAnswer: () => jsonResponse(403, { statusCode: 403, error: 'Forbidden', message: 'Role ADMIN required' }),
+    });
+    renderAdmin();
+
+    fireEvent.click(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'ADMIN' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nie udało się zmienić roli. Odśwież stronę i spróbuj ponownie.');
+    expect(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'USER' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('shows the users in pages of 20', async () => {
+    const many = Array.from({ length: 21 }, (_, index) =>
+      adminUser({ id: `user-${index + 10}`, displayName: `Osoba ${index + 1}`, email: `osoba${index + 1}@example.com` }),
+    );
+    const { sent } = fakeApi([shortener], { users: [meListed, ...many] });
+    renderAdmin();
+    expect(await screen.findByText('Użytkownicy: 22')).toBeInTheDocument();
+    const section = (await screen.findByRole('list', { name: 'Użytkownicy' })).closest('section') as HTMLElement;
+    expect(within(section).getByText('Strona 1 z 2')).toBeInTheDocument();
+
+    fireEvent.click(within(section).getByRole('button', { name: 'Następna' }));
+
+    expect(await within(section).findByText('Osoba 21')).toBeInTheDocument();
+    expect(within(section).getByText('Strona 2 z 2')).toBeInTheDocument();
+    expect(sent.map((request) => request.url)).toContain('/api/users?page=2&limit=20');
+  });
+
+  it('shows a message when the users cannot be loaded', async () => {
+    fakeApi([shortener], { usersAnswer: () => jsonResponse(500, { statusCode: 500 }) });
+
+    renderAdmin();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nie udało się wczytać użytkowników. Odśwież stronę.');
+    expect(screen.getByText('Użytkownicy: …')).toBeInTheDocument();
   });
 });
