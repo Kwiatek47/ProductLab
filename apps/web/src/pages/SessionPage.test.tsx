@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, vi } from 'vitest';
-import type { MessageView } from '../api';
+import type { MessageView, ObservationView, RequirementView } from '../api';
 import { SocketError } from '../session-socket';
 import { createdState, FakeSessionSocket, startedState, stubFetch } from '../test-helpers';
 import { SessionPage } from './SessionPage';
@@ -24,6 +24,23 @@ afterEach(() => {
 function agentMessage(id: string, text: string): MessageView {
   return { id, role: 'AGENT', source: 'TEXT', text, createdAt: '2026-11-24T10:00:01.000Z' };
 }
+
+const requirement: RequirementView = {
+  id: 'r1',
+  text: 'Linki wygasają po 30 dniach.',
+  phaseId: 'phase-1',
+  releasedAt: '2026-11-24T10:05:00.000Z',
+};
+
+const observation: ObservationView = {
+  id: 'o1',
+  phaseId: 'phase-1',
+  criterion: 'scaling',
+  criterionName: 'Skalowanie',
+  sentiment: 'POSITIVE',
+  text: 'Dobry pomysł na cache.',
+  createdAt: '2026-11-24T10:05:00.000Z',
+};
 
 function renderSession() {
   render(
@@ -159,5 +176,108 @@ describe('SessionPage', () => {
 
     expect(await screen.findByText('Nie znaleziono sesji.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Wróć do strony głównej' })).toBeInTheDocument();
+  });
+
+  it('shows a released requirement in "Nowe wymagania" and a live note in "Notatki na żywo" (state 2.1)', async () => {
+    await openWithState(startedState);
+    const requirements = await screen.findByRole('region', { name: 'Nowe wymagania' });
+    const notes = screen.getByRole('region', { name: 'Notatki na żywo' });
+
+    act(() => {
+      socket.emitFromServer('requirement:new', requirement);
+      socket.emitFromServer('observation:new', observation);
+    });
+
+    expect(within(requirements).getByText('Linki wygasają po 30 dniach.')).toBeInTheDocument();
+    expect(within(requirements).getByText(/Projekt systemu · 05:00 od startu/)).toBeInTheDocument();
+    expect(within(notes).getByText('Skalowanie')).toBeInTheDocument();
+    expect(within(notes).getByText('Dobry pomysł na cache.')).toBeInTheDocument();
+  });
+
+  it('shows the requirements and notes of the state, and keeps one that arrives before a new join acknowledgement', async () => {
+    await openWithState({ ...startedState, requirements: [requirement], observations: [observation] });
+    await screen.findByText('Linki wygasają po 30 dniach.');
+    const late: RequirementView = { ...requirement, id: 'r2', text: 'Liczba kliknięć.' };
+    socket.respond('session:join', () => {
+      socket.emitFromServer('requirement:new', late);
+      socket.emitFromServer('observation:new', observation);
+      return { ...startedState, requirements: [requirement], observations: [observation] };
+    });
+
+    await act(() => socket.connect());
+
+    expect(await screen.findByText('Liczba kliknięć.')).toBeInTheDocument();
+    expect(screen.getAllByText('Linki wygasają po 30 dniach.')).toHaveLength(1);
+    expect(screen.getAllByText('Dobry pomysł na cache.')).toHaveLength(1);
+  });
+
+  it('keeps a live note of the first turn that arrives before the start acknowledgement', async () => {
+    await openWithState();
+    socket.respond('session:start', () => {
+      socket.emitFromServer('message:new', agentMessage('m1', 'Szybkie pytanie'));
+      socket.emitFromServer('observation:new', observation);
+      return startedState;
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zaczynamy' }));
+    const notes = await screen.findByRole('region', { name: 'Notatki na żywo' });
+
+    expect(within(notes).getByText('Dobry pomysł na cache.')).toBeInTheDocument();
+  });
+
+  it('hides the live notes panel when live notes are off', async () => {
+    await openWithState({ ...startedState, liveNotes: false });
+
+    await screen.findByRole('region', { name: 'Nowe wymagania' });
+
+    expect(screen.queryByRole('region', { name: 'Notatki na żywo' })).not.toBeInTheDocument();
+  });
+
+  describe('board (spec 004)', () => {
+    const boardState = {
+      ...startedState,
+      phases: startedState.phases.map((phase) => ({
+        ...phase,
+        boardVersion: 2,
+        board: {
+          nodes: [{ id: 'n1', type: 'service', position: { x: 40, y: 40 }, data: { text: 'API' } }],
+          edges: [],
+        },
+      })),
+    };
+
+    it('shows the board of the current phase with the palette, from the joined state', async () => {
+      await openWithState(boardState);
+
+      expect(await screen.findByRole('heading', { name: 'Tablica · Projekt systemu' })).toBeInTheDocument();
+      expect(screen.getByRole('list', { name: 'Paleta' })).toBeInTheDocument();
+      expect(screen.getByText('API')).toBeInTheDocument();
+    });
+
+    it('sends board:update for the current phase with the next version', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        await openWithState(boardState);
+        socket.respond('board:update', (payload) => payload);
+
+        fireEvent.click(within(screen.getByRole('list', { name: 'Paleta' })).getByRole('button', { name: 'Cache' }));
+        await act(async () => {
+          vi.advanceTimersByTime(500);
+          await Promise.resolve();
+        });
+
+        const update = socket.sent.find((item) => item.event === 'board:update');
+        expect(update?.payload).toMatchObject({ phaseId: 'phase-1', version: 3 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('shows a read-only board without a palette when the session ended', async () => {
+      await openWithState({ ...boardState, status: 'EVALUATING' });
+
+      expect(await screen.findByText('API')).toBeInTheDocument();
+      expect(screen.queryByRole('list', { name: 'Paleta' })).not.toBeInTheDocument();
+    });
   });
 });

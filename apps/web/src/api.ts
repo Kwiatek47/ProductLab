@@ -1,5 +1,7 @@
 /** Client for the REST API. Contracts: docs/api.md. */
 
+import type { Board } from './board';
+
 export type Role = 'USER' | 'ADMIN';
 export type Language = 'PL' | 'EN';
 
@@ -84,6 +86,12 @@ export interface LoginInput {
   password: string;
 }
 
+/** Body of PUT /api/users/me (spec 001/R8). */
+export interface ProfileInput {
+  displayName: string;
+  defaultLanguage: Language;
+}
+
 export type Level = 'JUNIOR' | 'MID' | 'SENIOR';
 
 /** Response of GET /api/modes (spec 002/R2). */
@@ -103,6 +111,42 @@ export interface CreateSessionInput {
   level: Level;
   language?: Language;
   liveNotes?: boolean;
+  /** A task picked from the list (spec 003/R2). Without it the API draws a task. */
+  taskId?: string;
+}
+
+/** A paginated list (docs/api.md, "Common rules"). */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export type OwnTaskStatus = 'NEW' | 'TRIED' | 'SOLVED';
+
+/** An item of GET /api/tasks/available (spec 002/R5). */
+export interface AvailableTask {
+  id: string;
+  number: number;
+  title: string;
+  text: string;
+  modes: string[];
+  level: Level;
+  status: OwnTaskStatus;
+  bestScore: number | null;
+}
+
+/** An item of GET /api/sessions (spec 008/R1). */
+export interface SessionListItem {
+  id: string;
+  status: SessionStatus;
+  mode: string;
+  level: Level;
+  language: Language;
+  createdAt: string;
+  task: { id: string; number: number; title: string };
+  overallScore: number | null;
 }
 
 export type SessionStatus = 'CREATED' | 'IN_PROGRESS' | 'EVALUATING' | 'COMPLETED' | 'EVALUATION_FAILED' | 'ABANDONED';
@@ -147,8 +191,28 @@ export interface MessageView {
   createdAt: string;
 }
 
+/** Payload of `requirement:new` (spec 005/R11). */
+export interface RequirementView {
+  id: string;
+  text: string;
+  /** The phase in which it was released. */
+  phaseId: string;
+  releasedAt: string;
+}
+
+/** Payload of `observation:new`: a live note (spec 005/R12). */
+export interface ObservationView {
+  id: string;
+  phaseId: string;
+  criterion: string;
+  criterionName: string;
+  sentiment: 'POSITIVE' | 'NEGATIVE';
+  text: string;
+  createdAt: string;
+}
+
 export interface PhaseState extends PhaseSummary {
-  board: unknown;
+  board: Board;
   boardVersion: number;
   startedAt: string | null;
   endsAt: string | null;
@@ -162,8 +226,9 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   endedAt: string | null;
   phases: PhaseState[];
   messages: MessageView[];
-  requirements: unknown[];
-  observations: unknown[];
+  /** Released requirements, oldest first. */
+  requirements: RequirementView[];
+  observations: ObservationView[];
   pendingPhaseProposal: null;
   agentThinking: boolean;
   /** Speaker switch: the agent voice is on (spec 006/R8). */
@@ -179,12 +244,93 @@ export interface AgentAudio {
   mimeType: string;
 }
 
+/** Body of POST /api/tasks (spec 002/R3). */
+export interface TaskInput {
+  title: string;
+  text: string;
+  modes: string[];
+  level: Level;
+  expectedTopics: string[];
+  plannedRequirements: string[];
+}
+
+/** Admin task item of GET, POST and PUT /api/tasks (spec 002, "Contracts"). */
+export interface AdminTask extends TaskInput {
+  id: string;
+  number: number;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  sessionCount: number;
+  averageScore: number | null;
+}
+
+/** Query of GET /api/tasks. Without `archived` the list has active and archived tasks. */
+export interface AdminTaskQuery {
+  search?: string;
+  mode?: string;
+  archived?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+/** Item of GET /api/users and answer of PUT /api/users/:id/role (spec 002/R8). */
+export interface AdminUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  createdAt: string;
+  sessionCount: number;
+}
+
+/** "?search=a&archived=false" with the given values in a fixed order; empty values are left out. */
+function adminTaskQuery(query: AdminTaskQuery): string {
+  const params = new URLSearchParams();
+  for (const key of ['search', 'mode', 'archived', 'page', 'limit'] as const) {
+    const value = query[key];
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+const taskPath = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
+
 export const api = {
   me: () => request<User>('GET', '/api/auth/me'),
   register: (input: RegisterInput) => request<User>('POST', '/api/auth/register', input),
   login: (input: LoginInput) => request<User>('POST', '/api/auth/login', input),
   logout: () => request<void>('POST', '/api/auth/logout'),
+  updateProfile: (input: ProfileInput) => request<User>('PUT', '/api/users/me', input),
+  deleteAccount: () => request<void>('DELETE', '/api/users/me'),
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
   deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+  availableTasks: (page: number) =>
+    request<Page<AvailableTask>>('GET', `/api/tasks/available?page=${page}&limit=${AVAILABLE_TASKS_PAGE_SIZE}`),
+  /** The user's CREATED or IN_PROGRESS session, if any (spec 003/R5): at most one exists. */
+  activeSessions: () => request<Page<SessionListItem>>('GET', '/api/sessions?status=CREATED,IN_PROGRESS&limit=1'),
+  adminTasks: (query: AdminTaskQuery) => request<Page<AdminTask>>('GET', `/api/tasks${adminTaskQuery(query)}`),
+  createTask: (input: TaskInput) => request<AdminTask>('POST', '/api/tasks', input),
+  /** `{ archived: false }` restores an archived task. */
+  updateTask: (id: string, input: Partial<TaskInput> & { archived?: boolean }) =>
+    request<AdminTask>('PUT', taskPath(id), input),
+  archiveTask: (id: string) => request<void>('DELETE', taskPath(id)),
+  adminUsers: (page: number, limit: number) => request<Page<AdminUser>>('GET', `/api/users?page=${page}&limit=${limit}`),
+  changeRole: (id: string, role: Role) =>
+    request<AdminUser>('PUT', `/api/users/${encodeURIComponent(id)}/role`, { role }),
 };
+
+/** The largest page the API allows. */
+export const AVAILABLE_TASKS_PAGE_SIZE = 100;
+
+/** Every available task: the home page filters, searches and draws on the whole list. */
+export async function allAvailableTasks(): Promise<AvailableTask[]> {
+  const tasks: AvailableTask[] = [];
+  for (let page = 1; ; page += 1) {
+    const response = await api.availableTasks(page);
+    tasks.push(...response.items);
+    if (response.items.length === 0 || tasks.length >= response.total) return tasks;
+  }
+}

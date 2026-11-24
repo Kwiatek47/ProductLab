@@ -5,24 +5,16 @@ import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { Clock } from '../src/common/clock';
+import { FakeClock } from '../src/common/fake-clock';
 import { Random } from '../src/common/random';
+import { Timers } from '../src/common/timers';
 import { FakeLlmClient } from '../src/llm/fake-llm.client';
 import { LlmClient } from '../src/llm/llm.client';
 import { FakeSpeechToText, FakeTextToSpeech } from '../src/voice/fake-voice.clients';
 import { SpeechToText, TextToSpeech } from '../src/voice/voice.clients';
 
-/** A clock that tests move forward by hand. */
-export class FakeClock implements Clock {
-  private current = Date.parse('2026-11-24T10:00:00Z');
-
-  now(): number {
-    return this.current;
-  }
-
-  advance(milliseconds: number): void {
-    this.current += milliseconds;
-  }
-}
+/** A clock that tests move forward by hand. It also runs the timers of the app. */
+export { FakeClock };
 
 /** A random source that always returns the same number. Tests change `value`. */
 export class FixedRandom extends Random {
@@ -55,6 +47,8 @@ export async function createTestApp(
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (clock) {
     builder = builder.overrideProvider(Clock).useValue(clock);
+    // Timers follow the fake clock, so tests move time instead of sleeping.
+    if (clock instanceof FakeClock) builder = builder.overrideProvider(Timers).useValue(clock);
   }
   if (overrides.random) {
     builder = builder.overrideProvider(Random).useValue(overrides.random);

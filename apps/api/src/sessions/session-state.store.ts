@@ -60,7 +60,8 @@ export class RedisSessionStateStore extends SessionStateStore {
   }
 }
 
-function voiceOutputKey(sessionId: string): string {
+/** Redis key of the speaker switch of a session (spec 006/R8). */
+export function voiceOutputKey(sessionId: string): string {
   return `${liveSessionKey(sessionId)}:voice-output`;
 }
 

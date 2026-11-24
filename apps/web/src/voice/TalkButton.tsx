@@ -9,6 +9,8 @@ interface TalkButtonProps {
   available: boolean;
   /** True while the agent thinks or speaks: the user cannot interrupt it (spec 006/R4). */
   blocked: boolean;
+  /** True while the connection is lost. Remount the button when it changes: that drops a running recording. */
+  offline: boolean;
   /** Tells the server that a recording started or was dropped (spec 006/R5). */
   onRecordingChange: (active: boolean) => void;
   /** Sends the recording (`voice:send`). Rejects with SocketError. */
@@ -33,7 +35,7 @@ const isTalkKey = (key: string) => key === ' ' || key === 'Enter';
  * mouse, a finger, or Space or Enter while it has focus. Releasing it sends
  * the recording. A recording stops and is sent at 60 seconds.
  */
-export function TalkButton({ available, blocked, onRecordingChange, onSend }: TalkButtonProps) {
+export function TalkButton({ available, blocked, offline, onRecordingChange, onSend }: TalkButtonProps) {
   const [phase, setPhase] = useState<Phase>('idle');
   const [notice, setNotice] = useState('');
   const phaseRef = useRef<Phase>('idle');
@@ -91,7 +93,7 @@ export function TalkButton({ available, blocked, onRecordingChange, onSend }: Ta
   };
 
   const press = () => {
-    if (phaseRef.current !== 'idle' || !available || blocked) return;
+    if (phaseRef.current !== 'idle' || !available || blocked || offline) return;
     releasedEarlyRef.current = false;
     setNotice('');
     moveTo('starting');
@@ -134,7 +136,7 @@ export function TalkButton({ available, blocked, onRecordingChange, onSend }: Ta
 
   const recording = phase === 'recording';
   // Never disable the button during a recording: a disabled button gets no pointerup.
-  const disabled = !available || phase === 'sending' || (phase === 'idle' && blocked);
+  const disabled = !available || offline || phase === 'sending' || (phase === 'idle' && blocked);
   const status = recording ? 'Nagrywanie… Puść „Mów”, aby wysłać.' : phase === 'sending' ? 'Rozpoznaję nagranie…' : '';
 
   return (

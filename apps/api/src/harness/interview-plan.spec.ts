@@ -33,6 +33,59 @@ describe('interviewHint', () => {
     expect(hint).toContain('The phase time is up');
     expect(hint).not.toContain('minutes left in the phase');
   });
+
+  it('asks to give a new requirement and to say that it is in the list, after reacting to the user', () => {
+    const hint = interviewHint({
+      ...base,
+      trigger: 'user-message',
+      now: start + 6 * minute,
+      newRequirement: 'Links expire after 30 days.',
+      uncoveredTopics: ['cache'],
+    });
+
+    expect(hint).toContain('last user message');
+    expect(hint).toContain('"Links expire after 30 days."');
+    expect(hint).toContain('in the list next to the board');
+    expect(hint).not.toContain('cache');
+  });
+
+  it('names the expected topics not covered yet when no requirement is due', () => {
+    const hint = interviewHint({
+      ...base,
+      trigger: 'user-message',
+      now: start + 6 * minute,
+      uncoveredTopics: ['cache', 'database for the mapping'],
+    });
+
+    expect(hint).toContain('Topics not covered yet: cache; database for the mapping.');
+  });
+
+  it('says that all expected topics are covered when none is left', () => {
+    const hint = interviewHint({ ...base, trigger: 'user-message', now: start + 6 * minute, uncoveredTopics: [] });
+
+    expect(hint).toContain('All expected topics are covered');
+  });
+
+  it('on a board change, asks to react to the change only when it is worth a question', () => {
+    const hint = interviewHint({ ...base, trigger: 'board-change', now: start + minute });
+
+    expect(hint).toContain('changed the board');
+    expect(hint).toContain('empty "say"');
+    expect(hint).toContain('14 minutes left in the phase');
+  });
+
+  it('on a board change with a new requirement, does not allow an empty "say"', () => {
+    const hint = interviewHint({
+      ...base,
+      trigger: 'board-change',
+      now: start + 6 * minute,
+      newRequirement: 'Links expire after 30 days.',
+    });
+
+    expect(hint).toContain('changed the board');
+    expect(hint).not.toContain('empty "say"');
+    expect(hint).toContain('"Links expire after 30 days."');
+  });
 });
 
 describe('isOwnInitiative', () => {

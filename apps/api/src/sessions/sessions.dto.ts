@@ -1,11 +1,29 @@
-import { IsBoolean, IsIn, IsOptional } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsIn, IsOptional, IsUUID } from 'class-validator';
 import { LEVELS, MODES } from '../catalog/definitions';
-import type { Language, Level } from '../generated/prisma/client';
+import { PageQuery } from '../common/pagination';
+import type { Language, Level, SessionStatus } from '../generated/prisma/client';
 
 const modeKeys = MODES.map((mode) => mode.key);
 const languages: Language[] = ['PL', 'EN'];
+const sessionStatuses: SessionStatus[] = [
+  'CREATED',
+  'IN_PROGRESS',
+  'EVALUATING',
+  'COMPLETED',
+  'EVALUATION_FAILED',
+  'ABANDONED',
+];
 
-/** Body of POST /api/sessions (spec 003/R1). `taskId` comes with T09 (spec 003/R2). */
+/** Query of GET /api/sessions: `status` is a comma-separated list, for example `CREATED,IN_PROGRESS`. */
+export class SessionListQuery extends PageQuery {
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.split(',') : value))
+  @IsIn(sessionStatuses, { each: true, message: `must be a list of ${sessionStatuses.join(', ')}` })
+  status?: SessionStatus[];
+}
+
+/** Body of POST /api/sessions (spec 003/R1, R2). */
 export class CreateSessionDto {
   @IsIn(modeKeys, { message: `must be one of ${modeKeys.join(', ')}` })
   mode!: string;
@@ -20,4 +38,9 @@ export class CreateSessionDto {
   @IsOptional()
   @IsBoolean({ message: 'must be a boolean' })
   liveNotes?: boolean;
+
+  /** A task picked from the list (spec 003/R2). Without it the system draws a task. */
+  @IsOptional()
+  @IsUUID(undefined, { message: 'must be a UUID' })
+  taskId?: string;
 }

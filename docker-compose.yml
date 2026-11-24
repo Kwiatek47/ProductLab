@@ -48,6 +48,8 @@ services:
       ELEVENLABS_TTS_MODEL: ${ELEVENLABS_TTS_MODEL:-}
       ELEVENLABS_VOICE_PL: ${ELEVENLABS_VOICE_PL:-}
       ELEVENLABS_VOICE_EN: ${ELEVENLABS_VOICE_EN:-}
+      # Optional. The seed at start gives this registered user the ADMIN role (spec 002/R10).
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
     # Only this computer can call api directly. Other clients go through web,
     # because api trusts the client address that nginx adds (spec 001/R10).
     ports:

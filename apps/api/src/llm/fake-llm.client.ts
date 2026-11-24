@@ -1,3 +1,4 @@
+import type { InterviewerAnswer } from '../harness/interviewer';
 import { LlmClient, LlmRequest } from './llm.client';
 
 /** What the fake answers to one call: text, an error, or a promise the test resolves later. */
@@ -32,9 +33,9 @@ export class FakeLlmClient extends LlmClient {
   }
 }
 
-/** A valid interviewer answer as the model would send it. */
-export function interviewerReply(say: string): string {
-  return JSON.stringify({ say, notes: [], coveredTopics: [], requestPhaseChange: false });
+/** A valid interviewer answer as the model would send it. `extra` sets the other fields. */
+export function interviewerReply(say: string, extra: Partial<Omit<InterviewerAnswer, 'say'>> = {}): string {
+  return JSON.stringify({ say, notes: [], coveredTopics: [], requestPhaseChange: false, ...extra });
 }
 
 /** A promise that a test resolves by hand, to simulate a slow model. */

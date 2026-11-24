@@ -1,5 +1,22 @@
-import { plainToInstance } from 'class-transformer';
-import { IsBoolean, IsInt, IsString, Length, Matches, Max, Min, validate } from 'class-validator';
+import { plainToInstance, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
+  IsDefined,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+  validate,
+} from 'class-validator';
+import { BOARD_LIMITS } from '../sessions/board';
 import { toFieldErrors } from '../common/validation';
 import { WsError } from './ws-error';
 
@@ -77,6 +94,97 @@ function toBuffer(value: unknown): Buffer | undefined {
   if (value instanceof ArrayBuffer) return Buffer.from(value);
   if (ArrayBuffer.isView(value)) return Buffer.from(value.buffer, value.byteOffset, value.byteLength);
   return undefined;
+}
+
+/** Validates the payload of an event that has none: nothing or an empty object. Throws VALIDATION_FAILED. */
+export function validateNoPayload(payload: unknown): void {
+  if (payload === undefined || payload === null) return;
+  if (typeof payload === 'object' && !Array.isArray(payload) && Object.keys(payload).length === 0) return;
+  throw new WsError('VALIDATION_FAILED', 'This event has no payload');
+}
+
+const idRule = () => Length(1, BOARD_LIMITS.id, { message: `must have 1 to ${BOARD_LIMITS.id} characters` });
+const textRule = () => MaxLength(BOARD_LIMITS.text, { message: `must have at most ${BOARD_LIMITS.text} characters` });
+const finite = { allowNaN: false, allowInfinity: false };
+
+export class BoardPositionDto {
+  @IsNumber(finite, { message: 'must be a number' })
+  x!: number;
+
+  @IsNumber(finite, { message: 'must be a number' })
+  y!: number;
+}
+
+/** Fields of a node. T14 adds `title` and `blocks` for a UI screen. */
+export class BoardNodeDataDto {
+  @IsString({ message: 'must be a string' })
+  @textRule()
+  text!: string;
+}
+
+export class BoardNodeDto {
+  @IsString({ message: 'must be a string' })
+  @idRule()
+  id!: string;
+
+  @IsString({ message: 'must be a string' })
+  @idRule()
+  type!: string;
+
+  @IsDefined({ message: 'is required' })
+  @ValidateNested()
+  @Type(() => BoardPositionDto)
+  position!: BoardPositionDto;
+
+  @IsDefined({ message: 'is required' })
+  @ValidateNested()
+  @Type(() => BoardNodeDataDto)
+  data!: BoardNodeDataDto;
+}
+
+export class BoardEdgeDto {
+  @IsString({ message: 'must be a string' })
+  @idRule()
+  id!: string;
+
+  @IsString({ message: 'must be a string' })
+  @idRule()
+  source!: string;
+
+  @IsString({ message: 'must be a string' })
+  @idRule()
+  target!: string;
+
+  @IsOptional()
+  @IsString({ message: 'must be a string' })
+  @textRule()
+  label?: string;
+}
+
+/**
+ * Payload of `board:update` (spec 004/R4, R5): the full board of a phase.
+ * The palette, edge ends and unique ids are checked by BoardsService.
+ */
+export class BoardUpdateDto {
+  @IsString({ message: 'must be a string' })
+  @idRule()
+  phaseId!: string;
+
+  @IsInt({ message: 'must be an integer' })
+  @Min(1, { message: 'must be at least 1' })
+  version!: number;
+
+  @IsArray({ message: 'must be an array' })
+  @ArrayMaxSize(BOARD_LIMITS.nodes, { message: `must have at most ${BOARD_LIMITS.nodes} nodes` })
+  @ValidateNested({ each: true })
+  @Type(() => BoardNodeDto)
+  nodes!: BoardNodeDto[];
+
+  @IsArray({ message: 'must be an array' })
+  @ArrayMaxSize(BOARD_LIMITS.edges, { message: `must have at most ${BOARD_LIMITS.edges} edges` })
+  @ValidateNested({ each: true })
+  @Type(() => BoardEdgeDto)
+  edges!: BoardEdgeDto[];
 }
 
 /**

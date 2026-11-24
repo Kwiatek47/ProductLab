@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { SessionStatus } from '../generated/prisma/client';
+import type { ObservationView, RequirementView } from '../sessions/requirement-views';
 import type { MessageView } from '../sessions/session-views';
 
 /**
@@ -9,7 +10,10 @@ import type { MessageView } from '../sessions/session-views';
 export type SessionEvent =
   | { type: 'message:new'; payload: MessageView }
   | { type: 'agent:thinking'; payload: { active: boolean } }
-  | { type: 'session:status'; payload: { status: SessionStatus } };
+  | { type: 'session:status'; payload: { status: SessionStatus } }
+  | { type: 'requirement:new'; payload: RequirementView }
+  | { type: 'observation:new'; payload: ObservationView }
+  | { type: 'timer:warning'; payload: { secondsLeft: number } };
 
 export type SessionEventListener = (sessionId: string, event: SessionEvent) => void;
 

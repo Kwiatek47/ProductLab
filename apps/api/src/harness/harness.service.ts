@@ -1,12 +1,18 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { findPhase } from '../catalog/definitions';
+import { findPhase, PhaseDefinition } from '../catalog/definitions';
 import { Clock } from '../common/clock';
+import { Timers } from '../common/timers';
 import { EventBus } from '../events/event-bus';
 import { LlmClient } from '../llm/llm.client';
+import { Board, EMPTY_BOARD } from '../sessions/board';
+import { boardChanges, describeBoard } from './board-translator';
 import { buildInterviewerRequest } from './context-builder';
+import { coveredExpectedTopics, uncoveredTopics } from './covered-topics';
 import { interviewHint, isOwnInitiative, TurnTrigger } from './interview-plan';
-import { InterviewSessions } from './interview-sessions';
-import { Interviewer } from './interviewer';
+import { InterviewSessions, TurnData } from './interview-sessions';
+import { InterviewerAnswer, Interviewer } from './interviewer';
+import { OwnTurnTriggers } from './own-turn-triggers';
+import { dueRequirement } from './requirement-release';
 import { SessionQueue } from './session-queue';
 
 /**
@@ -15,26 +21,46 @@ import { SessionQueue } from './session-queue';
  */
 const RECORDING_LIMIT_MILLISECONDS = 65_000;
 
-/** An event on the session queue. T06 and T07 add board changes, silence and timers. */
+/** An event on the session queue. Silence (iteration 2) and the phase timer (T14) come later. */
 export interface HarnessEvent {
   type: TurnTrigger;
+}
+
+/** Work that replaces the turns of a session, for example its end (see `interrupt`). */
+interface InterruptEvent {
+  type: 'interrupt';
+  task: () => Promise<void>;
+}
+
+/** The board the agent saw in its last finished turn, per phase. */
+interface SeenBoard {
+  phaseId: string;
+  board: Board;
 }
 
 /**
  * Runs the live interview (architecture.md, "Agent harness"). Code controls
  * the flow, the interviewer only talks. Reads and writes only through
  * InterviewSessions and publishes only on the event bus (spec 005/R20).
+ * It never writes a board (spec 004/R9).
  */
 @Injectable()
 export class HarnessService {
   private readonly logger = new Logger(HarnessService.name);
-  private readonly queue = new SessionQueue<HarnessEvent>(
-    (sessionId, event, signal) => this.takeTurn(sessionId, event, signal),
+  private readonly queue = new SessionQueue<HarnessEvent | InterruptEvent>(
+    (sessionId, event, signal) =>
+      event.type === 'interrupt' ? this.runInterrupt(sessionId, event.task) : this.takeTurn(sessionId, event, signal),
     (error, sessionId) =>
       this.logger.error(`Turn of session ${sessionId} failed: ${error instanceof Error ? error.stack : String(error)}`),
   );
   private readonly interviewer: Interviewer;
   private readonly thinking = new Set<string>();
+  private readonly ownTurns: OwnTurnTriggers;
+  /**
+   * In process memory: after an API restart the first turn shows the whole
+   * board as added. One API instance (architecture.md, "Scaling path").
+   */
+  private readonly seenBoards = new Map<string, SeenBoard>();
   /** Sessions whose user records now, with the start time of the recording. */
   private readonly recordingSince = new Map<string, number>();
 
@@ -43,13 +69,43 @@ export class HarnessService {
     llm: LlmClient,
     private readonly bus: EventBus,
     private readonly clock: Clock,
+    timers: Timers,
   ) {
     this.interviewer = new Interviewer(llm);
+    this.ownTurns = new OwnTurnTriggers(clock, timers, (sessionId, type) => this.handle(sessionId, { type }));
   }
 
   /** Puts the event on the session queue. Resolves when the turn ended or was dropped. */
   handle(sessionId: string, event: HarnessEvent): Promise<void> {
     return this.queue.push(sessionId, event);
+  }
+
+  /**
+   * Drops the turn that runs or waits (its answer is not shown) and runs
+   * `task` on the session queue. Used to end the session: a deadline during
+   * an interviewer call drops the answer (spec 005, "Edge cases").
+   * Resolves when the task ended. Never rejects: errors are logged.
+   */
+  interrupt(sessionId: string, task: () => Promise<void>): Promise<void> {
+    return this.queue.push(sessionId, { type: 'interrupt', task });
+  }
+
+  /** The user changed the board (more than a move): a turn follows 10 seconds after the last change (spec 005/R7). */
+  boardChanged(sessionId: string): void {
+    this.ownTurns.boardChanged(sessionId);
+  }
+
+  /**
+   * Stops the live interview of a session that no longer exists, for example
+   * after an account delete (spec 001/R9): a running call is dropped, and the
+   * pending own turn and the last seen board are forgotten.
+   */
+  stop(sessionId: string): void {
+    this.queue.cancel(sessionId);
+    this.thinking.delete(sessionId);
+    this.ownTurns.forget(sessionId);
+    this.seenBoards.delete(sessionId);
+    this.recordingSince.delete(sessionId);
   }
 
   /** True while an interviewer call of the session runs (spec 005/R10). */
@@ -76,36 +132,106 @@ export class HarnessService {
     try {
       const turn = await this.sessions.loadTurn(sessionId);
       if (!turn || turn.status !== 'IN_PROGRESS' || signal.aborted) return;
-      if (isOwnInitiative(event.type) && this.isRecording(sessionId)) return;
       const phase = findPhase(turn.phase.key);
       if (!phase) throw new Error(`Unknown phase ${turn.phase.key}`);
 
+      const trigger = effectiveTrigger(event.type, turn);
+      // No own turn while the user records (spec 006/R5). The board change is
+      // tried again later; a turn that answers the user still runs.
+      if (isOwnInitiative(trigger) && this.isRecording(sessionId)) {
+        if (trigger === 'board-change') this.ownTurns.boardChanged(sessionId);
+        return;
+      }
+      const previous = this.seenBoard(sessionId, turn.phase.id);
+      // An own turn with nothing new on the board, for example after a move only, makes no call.
+      if (trigger === 'board-change' && boardChanges(turn.board, previous).length === 0) return;
+
+      const now = this.clock.now();
+      const release = dueRequirement({
+        now,
+        startedAt: turn.startedAt,
+        deadlineAt: turn.deadlineAt,
+        userMessages: turn.messages.filter((message) => message.role === 'USER').length,
+        requirements: turn.requirements,
+      });
       const hint = interviewHint({
-        trigger: event.type,
+        trigger,
         phase,
-        now: this.clock.now(),
+        now,
         phaseEndsAt: turn.phaseEndsAt,
         deadlineAt: turn.deadlineAt,
+        newRequirement: release?.text,
+        // A task without expected topics gets no topic line.
+        uncoveredTopics:
+          turn.task.expectedTopics.length > 0 ? uncoveredTopics(turn.task.expectedTopics, turn.coveredTopics) : undefined,
       });
       this.setThinking(sessionId, true);
-      const result = await this.interviewer.ask(buildInterviewerRequest(turn, phase, hint), {
+      const request = buildInterviewerRequest(turn, phase, hint, describeBoard(turn.board, previous));
+      const result = await this.interviewer.ask(request, {
         language: turn.language,
-        // The agent always answers a user message (spec 005/R7). The first turn asks a question.
-        requireSay: true,
+        // The agent always answers a user message and asks a first question (spec 005/R7).
+        // On its own it may stay silent, unless it gives a new requirement (spec 005/R11).
+        requireSay: trigger !== 'board-change' || release !== undefined,
         signal,
       });
       // Undefined: a newer event arrived during the call, so this answer is dropped (spec 005/R4).
       if (!result) return;
       // The user started recording during the call: the agent must not speak on its own now (spec 006/R5).
-      if (isOwnInitiative(event.type) && this.isRecording(sessionId)) return;
+      // A turn that gives a new requirement still runs; the gateway makes no audio during a recording.
+      if (isOwnInitiative(trigger) && !release && this.isRecording(sessionId)) {
+        if (trigger === 'board-change') this.ownTurns.boardChanged(sessionId);
+        return;
+      }
       if (result.fallback) this.logger.warn(`Session ${sessionId}: the interviewer failed twice, fallback sent`);
 
-      const message = await this.sessions.saveAgentMessage(sessionId, turn.phase.id, result.answer.say);
-      this.bus.publish(sessionId, { type: 'message:new', payload: message });
+      this.seenBoards.set(sessionId, { phaseId: turn.phase.id, board: turn.board });
+      // The fallback sentence does not announce the requirement: the next turn releases it.
+      if (release && !result.fallback) {
+        const requirement = await this.sessions.releaseRequirement(sessionId, release.id, turn.phase.id);
+        if (requirement) this.bus.publish(sessionId, { type: 'requirement:new', payload: requirement });
+      }
+      // An own turn may stay silent; its notes and topics still count.
+      if (result.answer.say !== '') {
+        const message = await this.sessions.saveAgentMessage(sessionId, turn.phase.id, result.answer.say);
+        this.bus.publish(sessionId, { type: 'message:new', payload: message });
+      }
+      await this.recordNotesAndTopics(sessionId, turn, phase, result.answer);
     } finally {
       // When aborted, the newer turn runs next and owns the indicator.
       if (!signal.aborted) this.setThinking(sessionId, false);
     }
+  }
+
+  /**
+   * Live notes of the phase criteria are stored, then emitted, only when live
+   * notes are on (spec 005/R12, R19). Reported expected topics are kept for
+   * the next hints (spec 005/R6).
+   */
+  private async recordNotesAndTopics(
+    sessionId: string,
+    turn: TurnData,
+    phase: PhaseDefinition,
+    answer: InterviewerAnswer,
+  ): Promise<void> {
+    const criteria = new Set(phase.criteria.map((criterion) => criterion.key));
+    const notes = turn.liveNotes ? answer.notes.filter((note) => criteria.has(note.criterion)) : [];
+    if (notes.length > 0) {
+      const observations = await this.sessions.saveObservations(sessionId, turn.phase.id, notes);
+      for (const observation of observations) this.bus.publish(sessionId, { type: 'observation:new', payload: observation });
+    }
+    const covered = coveredExpectedTopics(turn.task.expectedTopics, answer.coveredTopics);
+    if (covered.length > 0) await this.sessions.addCoveredTopics(sessionId, covered);
+  }
+
+  private async runInterrupt(sessionId: string, task: () => Promise<void>): Promise<void> {
+    // A dropped turn leaves the indicator on for the next turn; there is none.
+    this.setThinking(sessionId, false);
+    await task();
+  }
+
+  private seenBoard(sessionId: string, phaseId: string): Board {
+    const seen = this.seenBoards.get(sessionId);
+    return seen?.phaseId === phaseId ? seen.board : EMPTY_BOARD;
   }
 
   private setThinking(sessionId: string, active: boolean): void {
@@ -114,4 +240,16 @@ export class HarnessService {
     else this.thinking.delete(sessionId);
     this.bus.publish(sessionId, { type: 'agent:thinking', payload: { active } });
   }
+}
+
+/**
+ * What the turn must do. A newer event aborts the running turn, so a board
+ * change can replace the turn of the first question or of a user message.
+ * The newer turn then still asks or answers (spec 005/R7).
+ */
+function effectiveTrigger(trigger: TurnTrigger, turn: TurnData): TurnTrigger {
+  if (trigger !== 'board-change') return trigger;
+  if (!turn.messages.some((message) => message.role === 'AGENT')) return 'start';
+  if (turn.messages.at(-1)?.role === 'USER') return 'user-message';
+  return trigger;
 }

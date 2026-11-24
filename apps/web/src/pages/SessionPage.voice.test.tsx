@@ -307,10 +307,19 @@ describe('SessionPage voice (spec 006)', () => {
       expect(screen.queryByText('Agent mówi')).not.toBeInTheDocument();
     });
 
-    it('is disabled when the session is no longer in progress', async () => {
-      await openSession({ ...startedState, status: 'EVALUATING' });
+    it('is not shown when the session is no longer in progress', async () => {
+      socket.respond('session:join', () => ({ ...startedState, status: 'EVALUATING' }));
+      render(
+        <MemoryRouter initialEntries={['/sessions/session-1']}>
+          <Routes>
+            <Route path="/sessions/:id" element={<SessionPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await act(() => socket.connect());
 
-      expect(screen.getByRole('button', { name: 'Głos agenta włączony' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: /Głos agenta/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Mów' })).not.toBeInTheDocument();
     });
 
     it('shows the switch off when the joined state has the voice off', async () => {
@@ -318,6 +327,38 @@ describe('SessionPage voice (spec 006)', () => {
 
       expect(screen.getByRole('button', { name: 'Głos agenta wyłączony' })).toBeInTheDocument();
     });
+  });
+
+  it('drops a running recording and disables "Mów" and the speaker switch while the connection is lost', async () => {
+    const recorder = fakeRecorder();
+    voice.startRecording.mockResolvedValue(recorder);
+    const talk = await openSession();
+    fireEvent.pointerDown(talk, { button: 0 });
+    await waitFor(() => expect(talk).toHaveAttribute('aria-pressed', 'true'));
+
+    act(() => socket.emitFromServer('disconnect'));
+    fireEvent.pointerUp(talk);
+
+    expect(recorder.cancel).toHaveBeenCalled();
+    expect(recorder.stop).not.toHaveBeenCalled();
+    expect(sentEvents('voice:send')).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Mów' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Mów' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Głos agenta włączony' })).toBeDisabled();
+  });
+
+  it('stops the agent voice and removes "Mów" when the session ends', async () => {
+    const playback = fakePlayback();
+    voice.playAudio.mockReturnValue(playback);
+    await openSession();
+    act(() => socket.emitFromServer('agent:audio', { messageId: 'm1', audio: new ArrayBuffer(1), mimeType: 'audio/mpeg' }));
+
+    act(() => socket.emitFromServer('session:status', { status: 'EVALUATING' }));
+
+    expect(playback.stop).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Mów' })).not.toBeInTheDocument();
+    act(() => socket.emitFromServer('agent:audio', { messageId: 'm2', audio: new ArrayBuffer(1), mimeType: 'audio/mpeg' }));
+    expect(voice.playAudio).toHaveBeenCalledTimes(1);
   });
 
   it('disables "Mów" and the speaker switch with an explanation when the server has no voice', async () => {
