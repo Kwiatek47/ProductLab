@@ -84,6 +84,15 @@ describe('Login rate limit (fake clock, real Redis)', () => {
     await wrongLogin(`${uniqueClientIp()}, ${client}`).expect(429);
   });
 
+  it('counts attempts with an invalid body', async () => {
+    const ip = uniqueClientIp();
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await loginFrom(ip, { email: 'not-an-email', password }).expect(400);
+    }
+
+    await wrongLogin(ip).expect(429);
+  });
+
   it('lets only 5 of 10 parallel attempts from one IP through', async () => {
     const ip = uniqueClientIp();
 
