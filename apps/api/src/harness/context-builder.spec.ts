@@ -15,8 +15,11 @@ const turn: TurnData = {
     expectedTopics: ['real-time delivery', 'fan-out to channel members'],
   },
   phase: { id: 'p1', key: 'system_design' },
+  startedAt: 0,
   phaseEndsAt: 0,
   deadlineAt: 0,
+  requirements: [],
+  coveredTopics: [],
   messages: [
     { role: 'AGENT', text: 'What are the main components?' },
     { role: 'USER', text: 'A gateway and a message service.' },

@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, and the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis). There is no board, clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, and the first interview turns over WebSocket (session queue, interview plan with requirement release and covered topics, interviewer, live notes, `LlmClient`, event bus, live state in Redis). There is no board, clock or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief, the conversation, the "Nowe wymagania" list and the "Notatki na żywo" panel. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -149,7 +149,7 @@ Redis has 4 roles:
 - Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again.
 - Login rate limit: one sorted set of attempt times per client IP (`login-attempts:<ip>`), kept for 60 seconds. A Lua script checks and records an attempt in one step.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes.
-- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing.
+- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing. The expected topics covered so far are a separate set (`live-session-topics:<id>`). They are only a hint: if Redis loses them, the plan starts again from no covered topics.
 
 Redis and PostgreSQL never talk to each other directly. The API server moves data between them in 4 situations:
 

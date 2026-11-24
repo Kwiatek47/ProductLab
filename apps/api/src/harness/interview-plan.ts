@@ -10,11 +10,16 @@ export interface PlanInput {
   now: number;
   phaseEndsAt: number;
   deadlineAt: number;
+  /** Text of a planned requirement released in this turn (spec 005/R11). */
+  newRequirement?: string;
+  /** Expected topics of the task the user has not covered yet. */
+  uncoveredTopics?: readonly string[];
 }
 
 /**
  * The interview plan gives the interviewer one hint per turn (spec 005/R6).
- * Minimal version: phase and time. T08 adds covered topics and requirement releases.
+ * It names the phase and the time left, and then either the new requirement
+ * to give in this turn or the expected topics not covered yet.
  */
 export function interviewHint(input: PlanInput): string {
   const task =
@@ -25,7 +30,18 @@ export function interviewHint(input: PlanInput): string {
   const phaseTime =
     phaseMinutes > 0 ? `${phaseMinutes} minutes left in the phase.` : 'The phase time is up.';
   const sessionTime = `${minutesLeft(input.now, input.deadlineAt)} minutes left in the session.`;
-  return [task, `Phase: ${input.phase.name}.`, phaseTime, sessionTime].join(' ');
+  return [task, focus(input), `Phase: ${input.phase.name}.`, phaseTime, sessionTime].filter(Boolean).join(' ');
+}
+
+/** The one extra instruction of the turn: a new requirement first, else the topics. */
+function focus(input: PlanInput): string {
+  if (input.newRequirement) {
+    return `Then give the candidate this new requirement: "${input.newRequirement}". Say that it is now in the list next to the board, and ask how it changes their solution.`;
+  }
+  if (!input.uncoveredTopics) return '';
+  return input.uncoveredTopics.length > 0
+    ? `Topics not covered yet: ${input.uncoveredTopics.join('; ')}. When it fits, steer the conversation toward one of them.`
+    : 'All expected topics are covered. Ask deeper questions about the solution.';
 }
 
 function minutesLeft(now: number, until: number): number {

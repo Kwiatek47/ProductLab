@@ -11,6 +11,7 @@ import type {
   SessionStatus,
   Task,
 } from '../generated/prisma/client';
+import type { ObservationView, RequirementView } from './requirement-views';
 
 /** What a user sees of a task. Never the hidden notes. */
 export interface TaskView {
@@ -68,10 +69,10 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   endedAt: string | null;
   phases: PhaseState[];
   messages: MessageView[];
-  /** Released requirements. T08 fills it. */
-  requirements: unknown[];
-  /** Live notes. T08 fills it. */
-  observations: unknown[];
+  /** Released requirements, oldest first. SessionsService.getState fills it. */
+  requirements: RequirementView[];
+  /** Live notes, oldest first. SessionsService.getState fills it. */
+  observations: ObservationView[];
   /** Phase change proposal waiting for the user. T14 fills it. */
   pendingPhaseProposal: null;
   agentThinking: boolean;

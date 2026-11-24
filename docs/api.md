@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -112,6 +112,7 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - Response 201, the session summary: `{ id, status, mode, level, language, liveNotes, definitionVersion, createdAt, task: { id, number, title, text }, phases: [{ id, order, key, name, timeLimitSeconds, status }], totalSeconds }`. The task never has hidden notes. Phase `status` is `PENDING`, `ACTIVE` or `DONE`.
 - 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`.
 - 404 with message `no task` when no active task matches the mode and level.
+- The new session gets 1 or 2 of the task's planned requirements, picked at random and not released yet (spec 003/R4). The response does not show them.
 
 `DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
 
@@ -157,7 +158,7 @@ The server detects silence and timers itself. The client does not send them.
 
 `session:start` and `message:send` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
 
-Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board`, `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only), `observations`, `pendingPhaseProposal` (null until T14) and `agentThinking`.
+Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board`, `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (null until T14) and `agentThinking`.
 
 ### Server to client
 
@@ -167,8 +168,8 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `message:new` | `id`, `role` (`USER` or `AGENT`), `source` (`TEXT` or `VOICE`), `text`, `createdAt` | New message, including the text of the user's recording |
 | `agent:thinking` | `active` (true or false) | "Agent is thinking" indicator |
 | `agent:audio` | `messageId`, `audio` | Agent voice to play |
-| `observation:new` | `criterion`, `sentiment` (`POSITIVE` or `NEGATIVE`), `text` | Live note for the panel |
-| `requirement:new` | `id`, `text` | New requirement for the list next to the board |
+| `observation:new` | `id`, `phaseId`, `criterion` (criterion key of the phase), `criterionName` (Polish name), `sentiment` (`POSITIVE` or `NEGATIVE`), `text` (up to 120 characters), `createdAt` | Live note for the panel. Sent only when the session has live notes on. |
+| `requirement:new` | `id`, `text`, `phaseId` (phase in which it was released), `releasedAt` (ISO time) | New requirement for the list next to the board |
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |
 | `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
 | `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends |
