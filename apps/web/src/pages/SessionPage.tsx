@@ -1,7 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, notifyUnauthorized, type MessageView, type SessionState, type SessionStatus } from '../api';
+import {
+  api,
+  notifyUnauthorized,
+  type MessageView,
+  type ObservationView,
+  type RequirementView,
+  type SessionState,
+  type SessionStatus,
+} from '../api';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
+import { LiveNotesPanel } from '../session/LiveNotesPanel';
+import { RequirementsList } from '../session/RequirementsList';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
 
 type View =
@@ -14,8 +24,9 @@ const MAX_MESSAGE_LENGTH = 2000;
 
 /**
  * Session screen, artboard "3. Sesja". Brief before the start (state 1.1)
- * and the conversation after "Zaczynamy" (state 1.2). The board (T06),
- * clocks and end (T07), requirements and live notes (T08) come later.
+ * and the conversation after "Zaczynamy" (state 1.2), with the requirements
+ * list and the live notes panel (state 2.1). The board (T06), clocks and
+ * end (T07) come later.
  */
 export function SessionPage() {
   const { id = '' } = useParams();
@@ -30,14 +41,22 @@ export function SessionPage() {
       setView((current) => (current.kind === 'ready' ? { kind: 'ready', state: change(current.state) } : current));
 
     // Joined again after every reconnect: the acknowledgement holds the full state.
-    // A message can arrive just before it, so messages already shown are kept.
+    // A message, requirement or note can arrive just before it, so items already shown are kept.
     const join = () => {
       socket
         .request<SessionState>('session:join', { sessionId: id })
         .then((state) =>
           setView((current) =>
             current.kind === 'ready'
-              ? { kind: 'ready', state: { ...state, messages: mergeMessages(state.messages, current.state.messages) } }
+              ? {
+                  kind: 'ready',
+                  state: {
+                    ...state,
+                    messages: mergeItems(state.messages, current.state.messages),
+                    requirements: mergeItems(state.requirements, current.state.requirements),
+                    observations: mergeItems(state.observations, current.state.observations),
+                  },
+                }
               : { kind: 'ready', state },
           ),
         )
@@ -51,7 +70,13 @@ export function SessionPage() {
         if (error.data?.code === 'UNAUTHORIZED') notifyUnauthorized();
       }),
       socket.on<MessageView>('message:new', (message) =>
-        update((state) => ({ ...state, messages: withMessage(state.messages, message) })),
+        update((state) => ({ ...state, messages: withItem(state.messages, message) })),
+      ),
+      socket.on<RequirementView>('requirement:new', (requirement) =>
+        update((state) => ({ ...state, requirements: withItem(state.requirements, requirement) })),
+      ),
+      socket.on<ObservationView>('observation:new', (observation) =>
+        update((state) => ({ ...state, observations: withItem(state.observations, observation) })),
       ),
       socket.on<{ active: boolean }>('agent:thinking', ({ active }) =>
         update((state) => ({ ...state, agentThinking: active })),
@@ -102,7 +127,7 @@ export function SessionPage() {
                 kind: 'ready',
                 state: {
                   ...started,
-                  messages: mergeMessages(started.messages, current.state.messages),
+                  messages: mergeItems(started.messages, current.state.messages),
                   agentThinking: current.state.agentThinking || started.agentThinking,
                 },
               };
@@ -111,18 +136,24 @@ export function SessionPage() {
         />
       ) : (
         <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[1fr_380px]">
-          <BoardPlaceholder />
-          <Conversation
-            state={state}
-            onSend={async (text) => {
-              const message = await request<MessageView>('message:send', { text });
-              setView((current) =>
-                current.kind === 'ready'
-                  ? { kind: 'ready', state: { ...current.state, messages: withMessage(current.state.messages, message) } }
-                  : current,
-              );
-            }}
-          />
+          <div className="flex min-w-0 flex-col gap-4">
+            <BoardPlaceholder />
+            <RequirementsList requirements={state.requirements} phases={state.phases} startedAt={state.startedAt} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            <LiveNotesPanel observations={state.observations} />
+            <Conversation
+              state={state}
+              onSend={async (text) => {
+                const message = await request<MessageView>('message:send', { text });
+                setView((current) =>
+                  current.kind === 'ready'
+                    ? { kind: 'ready', state: { ...current.state, messages: withItem(current.state.messages, message) } }
+                    : current,
+                );
+              }}
+            />
+          </div>
         </main>
       )}
     </div>
@@ -349,11 +380,11 @@ function CenteredText({ text }: { text: string }) {
   );
 }
 
-/** Adds a message once: it can come both in an acknowledgement and in `message:new`. */
-function withMessage(messages: MessageView[], message: MessageView): MessageView[] {
-  return messages.some((existing) => existing.id === message.id) ? messages : [...messages, message];
+/** Adds an item once: it can come both in an acknowledgement and in a server event. */
+function withItem<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some((existing) => existing.id === item.id) ? items : [...items, item];
 }
 
-function mergeMessages(first: MessageView[], second: MessageView[]): MessageView[] {
-  return second.reduce(withMessage, first);
+function mergeItems<T extends { id: string }>(first: T[], second: T[]): T[] {
+  return second.reduce(withItem, first);
 }
