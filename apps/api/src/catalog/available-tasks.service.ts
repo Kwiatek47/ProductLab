@@ -1,4 +1,6 @@
 import { Injectable } from '@nestjs/common';
+import { Cache } from '../cache/cache';
+import { availableTasksCacheKey, CacheGroup } from '../cache/cache-keys';
 import { Page, pageOf, PageQuery } from '../common/pagination';
 import type { Level, SessionStatus } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -25,18 +27,33 @@ export interface AvailableTask {
   bestScore: number | null;
 }
 
-/** The active tasks a user can practise, with the user's own status (spec 002/R5). */
+/**
+ * The active tasks a user can practise, with the user's own status (spec 002/R5).
+ * The whole list of a user is cached; filters and pages apply to it (spec 002/R9).
+ * A task change, a new session, a session delete and a new result of the user delete the entry.
+ */
 @Injectable()
 export class AvailableTasksService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cache: Cache,
+  ) {}
 
   async list(userId: string, filter: AvailableTasksFilter): Promise<Page<AvailableTask>> {
+    const all = await this.cache.remember(availableTasksCacheKey(userId), () => this.load(userId), CacheGroup.availableTasks);
+    const items = all.filter(
+      (item) =>
+        (!filter.level || item.level === filter.level) &&
+        (!filter.mode || item.modes.includes(filter.mode)) &&
+        (!filter.status || item.status === filter.status),
+    );
+    return pageOf(items, filter);
+  }
+
+  /** Every active task with the user's own status and best score, ordered by task number. */
+  private async load(userId: string): Promise<AvailableTask[]> {
     const tasks = await this.prisma.task.findMany({
-      where: {
-        archived: false,
-        ...(filter.level && { level: filter.level }),
-        ...(filter.mode && { modes: { has: filter.mode } }),
-      },
+      where: { archived: false },
       orderBy: { number: 'asc' },
       select: { id: true, number: true, title: true, text: true, modes: true, level: true },
     });
@@ -49,14 +66,11 @@ export class AvailableTasksService {
       statusesByTask.set(taskId, [...(statusesByTask.get(taskId) ?? []), status]);
     }
     const bestScores = await this.bestScores(userId, tasks.map((task) => task.id));
-    const items = tasks
-      .map((task) => ({
-        ...task,
-        status: ownStatus(statusesByTask.get(task.id) ?? []),
-        bestScore: bestScores.get(task.id) ?? null,
-      }))
-      .filter((item) => !filter.status || item.status === filter.status);
-    return pageOf(items, filter);
+    return tasks.map((task) => ({
+      ...task,
+      status: ownStatus(statusesByTask.get(task.id) ?? []),
+      bestScore: bestScores.get(task.id) ?? null,
+    }));
   }
 
   /** The highest overall score of the user's results, per task (spec 002/R5). */
