@@ -195,13 +195,15 @@ describe('Sessions (real PostgreSQL and Redis)', () => {
       await deleteSession(user.cookie, 'not-a-session').expect(404);
     });
 
-    it('returns 409 for a session in progress', async () => {
+    it.each(['IN_PROGRESS', 'EVALUATING', 'COMPLETED'] as const)('returns 409 for a session in %s and keeps it', async (status) => {
       const user = await registerUser(app);
       const created = await createSession(user.cookie, { mode: 'SYSTEM_DESIGN', level: 'MID' }).expect(201);
       const id = (created.body as { id: string }).id;
-      await prisma.session.update({ where: { id }, data: { status: 'IN_PROGRESS' } });
+      await prisma.session.update({ where: { id }, data: { status } });
 
       await deleteSession(user.cookie, id).expect(409);
+
+      expect(await prisma.session.findUnique({ where: { id } })).not.toBeNull();
     });
   });
 });

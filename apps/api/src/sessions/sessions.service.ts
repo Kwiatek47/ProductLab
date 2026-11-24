@@ -48,7 +48,8 @@ export class SessionsService {
       if (active) {
         throw new ConflictException({ message: 'An active session exists', activeSessionId: active.id });
       }
-      const task = await this.catalog.drawTask(user.id, mode.key, dto.level);
+      // The draw runs on the transaction connection: a second pool connection could deadlock under load.
+      const task = await this.catalog.drawTask(user.id, mode.key, dto.level, tx);
       if (!task) throw new NotFoundException('no task');
       return tx.session.create({
         data: {
@@ -68,16 +69,26 @@ export class SessionsService {
   }
 
   /**
-   * Deletes an own session with everything it produced (spec 003/R7).
-   * A session in progress cannot be deleted (409). Another user's session gives 404.
+   * Deletes an own CREATED session with everything it produced (spec 003/R7):
+   * "Wróć" in the brief. Other statuses give 409; the history delete comes
+   * with T19. Another user's session gives 404.
    */
   async delete(userId: string, sessionId: string): Promise<void> {
     const { count } = await this.prisma.session.deleteMany({
-      where: { id: sessionId, userId, status: { not: 'IN_PROGRESS' } },
+      where: { id: sessionId, userId, status: 'CREATED' },
     });
     if (count > 0) return;
-    await this.findOwn(userId, sessionId);
-    throw new ConflictException('Session is in progress');
+    await this.assertOwner(userId, sessionId);
+    throw new ConflictException('Only a CREATED session can be deleted');
+  }
+
+  /** Throws 404 when the session does not exist or belongs to another user. */
+  async assertOwner(userId: string, sessionId: string): Promise<void> {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, userId },
+      select: { id: true },
+    });
+    if (!session) throw new NotFoundException('Session not found');
   }
 
   /** Full state of an own session (spec 005/R1). 404 for another user's session. */
@@ -186,16 +197,6 @@ export class SessionsService {
 
   private messagesOf(sessionId: string) {
     return this.prisma.message.findMany({ where: { sessionPhase: { sessionId } }, orderBy: { seq: 'asc' } });
-  }
-
-  /** Throws 404 when the session does not exist or belongs to another user. */
-  private async findOwn(userId: string, sessionId: string): Promise<{ id: string }> {
-    const session = await this.prisma.session.findFirst({
-      where: { id: sessionId, userId },
-      select: { id: true },
-    });
-    if (!session) throw new NotFoundException('Session not found');
-    return session;
   }
 
   private async findOwnWithTaskAndPhases(userId: string, sessionId: string): Promise<SessionWithTaskAndPhases> {

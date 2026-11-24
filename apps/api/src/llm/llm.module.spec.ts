@@ -1,5 +1,4 @@
-import { FakeLlmClient } from './fake-llm.client';
-import { createLlmClient } from './llm.module';
+import { createLlmClient, OfflineLlmClient } from './llm.module';
 import { OpenAiLlmClient } from './openai-llm.client';
 
 describe('createLlmClient', () => {
@@ -9,10 +8,16 @@ describe('createLlmClient', () => {
     expect(client).toBeInstanceOf(OpenAiLlmClient);
   });
 
-  it('uses the offline fake without a key, so the app starts without OpenAI', async () => {
+  it('fails at start when the key is set and the model is empty', () => {
+    expect(() => createLlmClient({ OPENAI_API_KEY: 'k', OPENAI_INTERVIEWER_MODEL: '' })).toThrow(
+      'OPENAI_INTERVIEWER_MODEL',
+    );
+  });
+
+  it('uses the offline client without a key, so the app starts without OpenAI', async () => {
     const client = createLlmClient({});
 
-    expect(client).toBeInstanceOf(FakeLlmClient);
+    expect(client).toBeInstanceOf(OfflineLlmClient);
     const answer = JSON.parse(
       await client.complete({ purpose: 'interviewer', messages: [], schemaName: 'x', schema: {} }),
     ) as { say: string };

@@ -30,10 +30,17 @@ export function SessionPage() {
       setView((current) => (current.kind === 'ready' ? { kind: 'ready', state: change(current.state) } : current));
 
     // Joined again after every reconnect: the acknowledgement holds the full state.
+    // A message can arrive just before it, so messages already shown are kept.
     const join = () => {
       socket
         .request<SessionState>('session:join', { sessionId: id })
-        .then((state) => setView({ kind: 'ready', state }))
+        .then((state) =>
+          setView((current) =>
+            current.kind === 'ready'
+              ? { kind: 'ready', state: { ...state, messages: mergeMessages(state.messages, current.state.messages) } }
+              : { kind: 'ready', state },
+          ),
+        )
         .catch((error: unknown) =>
           setView({ kind: error instanceof SocketError && error.code === 'NOT_FOUND' ? 'not-found' : 'error' }),
         );

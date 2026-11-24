@@ -85,6 +85,22 @@ describe('SessionPage', () => {
     expect(screen.queryByRole('button', { name: 'Zaczynamy' })).not.toBeInTheDocument();
   });
 
+  it('joins again after a reconnect and keeps a message that arrives before the acknowledgement', async () => {
+    const first = agentMessage('m1', 'Pierwsze pytanie');
+    await openWithState({ ...startedState, messages: [first] });
+    await screen.findByText('Pierwsze pytanie');
+    socket.respond('session:join', () => {
+      socket.emitFromServer('message:new', agentMessage('m2', 'Pytanie w trakcie wznowienia'));
+      return { ...startedState, messages: [first] };
+    });
+
+    await act(() => socket.connect());
+
+    expect(socket.sent.filter((sent) => sent.event === 'session:join')).toHaveLength(2);
+    expect(await screen.findByText('Pytanie w trakcie wznowienia')).toBeInTheDocument();
+    expect(screen.getAllByText('Pierwsze pytanie')).toHaveLength(1);
+  });
+
   it('keeps the first question and the thinking state that arrive before the start acknowledgement', async () => {
     await openWithState();
     socket.respond('session:start', () => {

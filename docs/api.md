@@ -111,7 +111,7 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`.
 - 404 with message `no task` when no active task matches the mode and level.
 
-`DELETE /api/sessions/:id` deletes the session with its phases and messages. Only a session in `IN_PROGRESS` gives 409.
+`DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
 
 ### HTTP codes
 

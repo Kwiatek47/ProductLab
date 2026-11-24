@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Random } from '../common/random';
-import { Level, Task } from '../generated/prisma/client';
+import { Level, Prisma, Task } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** Tasks from the database (spec 002). Modes and phases come from definitions.ts. */
@@ -14,14 +14,20 @@ export class CatalogService {
   /**
    * A random active task for the mode and level (spec 003/R3).
    * Tasks the user has never COMPLETED come first. Returns null when no task matches.
+   * Pass `db` to read inside the caller's transaction.
    */
-  async drawTask(userId: string, mode: string, level: Level): Promise<Task | null> {
-    const candidates = await this.prisma.task.findMany({
+  async drawTask(
+    userId: string,
+    mode: string,
+    level: Level,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<Task | null> {
+    const candidates = await db.task.findMany({
       where: { archived: false, level, modes: { has: mode } },
       orderBy: { number: 'asc' },
     });
     if (candidates.length === 0) return null;
-    const solved = await this.prisma.session.findMany({
+    const solved = await db.session.findMany({
       where: { userId, status: 'COMPLETED', taskId: { in: candidates.map((task) => task.id) } },
       select: { taskId: true },
       distinct: ['taskId'],

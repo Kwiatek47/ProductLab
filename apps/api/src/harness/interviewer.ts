@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { Language } from '../generated/prisma/client';
 import { LlmClient, LlmRequest } from '../llm/llm.client';
 
@@ -19,7 +20,10 @@ export interface InterviewerAnswer {
 
 export const NOTE_MAX_LENGTH = 120;
 
-/** JSON Schema sent to the model (OpenAI structured output, strict mode). */
+/**
+ * JSON Schema sent to the model (OpenAI structured output, strict mode).
+ * Strict mode does not accept `maxLength`, so parseInterviewerAnswer checks the note length.
+ */
 export const INTERVIEWER_ANSWER_SCHEMA: Record<string, unknown> = {
   type: 'object',
   additionalProperties: false,
@@ -35,7 +39,7 @@ export const INTERVIEWER_ANSWER_SCHEMA: Record<string, unknown> = {
         properties: {
           criterion: { type: 'string' },
           sentiment: { type: 'string', enum: ['POSITIVE', 'NEGATIVE'] },
-          text: { type: 'string', maxLength: NOTE_MAX_LENGTH },
+          text: { type: 'string' },
         },
       },
     },
@@ -69,14 +73,23 @@ export interface InterviewerResult {
  * the signal aborted: a newer event replaced this turn.
  */
 export class Interviewer {
+  private readonly logger = new Logger(Interviewer.name);
+
   constructor(private readonly llm: LlmClient) {}
 
   async ask(request: LlmRequest, options: AskOptions): Promise<InterviewerResult | undefined> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const raw = await this.llm.complete(request, options.signal).catch(() => undefined);
+      const raw = await this.llm.complete(request, options.signal).catch((error: unknown) => {
+        if (!options.signal?.aborted) {
+          // Only the error message: it never holds the key or the conversation.
+          this.logger.warn(`Interviewer call ${attempt + 1} failed: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        return undefined;
+      });
       if (options.signal?.aborted) return undefined;
       const answer = raw === undefined ? undefined : parseInterviewerAnswer(raw, options.requireSay);
       if (answer) return { answer, fallback: false };
+      if (raw !== undefined) this.logger.warn(`Interviewer answer ${attempt + 1} does not match the schema`);
     }
     return {
       answer: { say: FALLBACK_SENTENCES[options.language], notes: [], coveredTopics: [], requestPhaseChange: false },

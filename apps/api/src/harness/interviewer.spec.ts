@@ -1,6 +1,7 @@
 import { FakeLlmClient, interviewerReply } from '../llm/fake-llm.client';
 import { LlmRequest } from '../llm/llm.client';
-import { FALLBACK_SENTENCES, Interviewer } from './interviewer';
+import { Logger } from '@nestjs/common';
+import { FALLBACK_SENTENCES, Interviewer, INTERVIEWER_ANSWER_SCHEMA } from './interviewer';
 
 const request: LlmRequest = { purpose: 'interviewer', messages: [], schemaName: 'interviewer_answer', schema: {} };
 
@@ -63,6 +64,21 @@ describe('Interviewer', () => {
     const result = await new Interviewer(llm).ask(request, { language: 'EN', requireSay: true });
 
     expect(result?.answer.say).toBe('After the error');
+  });
+
+  it('sends a schema without maxLength, which OpenAI strict mode does not accept', () => {
+    expect(JSON.stringify(INTERVIEWER_ANSWER_SCHEMA)).not.toContain('maxLength');
+  });
+
+  it('logs why a call failed, without the request', async () => {
+    const llm = new FakeLlmClient();
+    llm.reply(new Error('OpenAI answered HTTP 401'), interviewerReply('OK'));
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+    await new Interviewer(llm).ask(request, { language: 'EN', requireSay: true });
+
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('OpenAI answered HTTP 401'));
+    warn.mockRestore();
   });
 
   it('treats an empty say as invalid when the turn must answer the user', async () => {

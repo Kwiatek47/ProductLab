@@ -86,12 +86,15 @@ export class RealtimeGateway implements OnGatewayInit<Server>, OnGatewayConnecti
   join(@ConnectedSocket() socket: AuthenticatedSocket, @MessageBody() payload: unknown): Promise<Ack<SessionState>> {
     return acknowledge(async () => {
       const { sessionId } = await validatePayload(JoinSessionDto, payload);
-      const state = await this.sessions.getState(socket.data.auth.user.id, sessionId);
+      const userId = socket.data.auth.user.id;
+      await this.sessions.assertOwner(userId, sessionId);
       if (socket.data.sessionId && socket.data.sessionId !== sessionId) {
         await socket.leave(sessionRoom(socket.data.sessionId));
       }
+      // Join the room before reading the state, so no event falls between the two.
       socket.data.sessionId = sessionId;
       await socket.join(sessionRoom(sessionId));
+      const state = await this.sessions.getState(userId, sessionId);
       return { ...state, agentThinking: this.harness.isThinking(sessionId) };
     });
   }
