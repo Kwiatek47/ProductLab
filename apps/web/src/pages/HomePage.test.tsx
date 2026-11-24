@@ -23,7 +23,7 @@ function renderHome() {
   render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
-        <Route path="/" element={<HomePage user={testUser} onLogout={() => Promise.resolve()} />} />
+        <Route path="/" element={<HomePage user={testUser} onLogout={() => Promise.resolve()} onUserChange={() => undefined} onAccountDeleted={() => undefined} />} />
         <Route path="/sessions/:id" element={<SessionRoute />} />
       </Routes>
     </MemoryRouter>,

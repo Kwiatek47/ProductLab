@@ -3,10 +3,15 @@ import { useNavigate } from 'react-router';
 import { api, ApiError, type Level, type ModesResponse, type User } from '../api';
 import { initials } from '../initials';
 import { levelLabels, minutes } from '../labels';
+import { ProfileDialog } from './ProfileDialog';
 
 interface HomePageProps {
   user: User;
   onLogout: () => Promise<void>;
+  /** The profile dialog saved a new display name or language. */
+  onUserChange: (user: User) => void;
+  /** The account is deleted; the app shows the login page. */
+  onAccountDeleted: () => void;
 }
 
 /** Iteration 1 has only System Design (product.md, "Delivery plan"). */
@@ -24,18 +29,22 @@ const messages = {
  * (System Design, level choice). T09 adds the task list, the full quick
  * start, the task dialog and the active session banner.
  */
-export function HomePage({ user, onLogout }: HomePageProps) {
+export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: HomePageProps) {
+  const [profileOpen, setProfileOpen] = useState(false);
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
         <span className="text-lg font-bold">ProductLab</span>
         <div className="flex items-center gap-3">
-          <span
+          <button
+            type="button"
+            aria-label={`Profil: ${user.displayName}`}
             title={user.displayName}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white"
+            onClick={() => setProfileOpen(true)}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
           >
             {initials(user.displayName)}
-          </span>
+          </button>
           <button
             type="button"
             onClick={() => void onLogout()}
@@ -49,6 +58,17 @@ export function HomePage({ user, onLogout }: HomePageProps) {
         <h1 className="text-2xl font-bold">Witaj, {user.displayName}!</h1>
         <QuickStart />
       </main>
+      {profileOpen && (
+        <ProfileDialog
+          user={user}
+          onClose={() => setProfileOpen(false)}
+          onSaved={(saved) => {
+            setProfileOpen(false);
+            onUserChange(saved);
+          }}
+          onDeleted={onAccountDeleted}
+        />
+      )}
     </div>
   );
 }
