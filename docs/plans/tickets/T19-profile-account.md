@@ -31,7 +31,8 @@ The user changes their display name and default language, and deletes their acco
 ## Acceptance criteria
 
 - [ ] `001/A9`: `PUT /api/users/me` changes name and language; other language gives 400.
-- [ ] `001/A10`: After delete, no rows of the user remain and the old cookie gives 401.
+- [ ] `001/A10`: After delete, no rows and no Redis keys of the user remain, and the old cookie gives 401.
+- [ ] `001/A16`: The only admin gets 409 on account delete.
 - [ ] `001/A13`: Manual: profile dialog changes the name; delete after confirmation ends on login.
 
 ## Test boundaries

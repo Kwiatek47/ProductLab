@@ -130,6 +130,7 @@ A session is scored on the criteria of the phases it ran.
 **Accounts**
 - Login with email and password.
 - Users can edit their profile, delete their own sessions and delete their account with all data.
+- The only admin cannot delete their account. Another user must get the `ADMIN` role first, so the app always has at least one admin (decided 2026-11-24).
 - The `ADMIN` role manages the task catalog and changes the role of other users (decided 2026-11-24). An admin does not see the content of other users' sessions.
 
 ## Delivery plan

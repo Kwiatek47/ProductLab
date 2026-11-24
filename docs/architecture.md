@@ -256,3 +256,5 @@ The author decides these. Do not assume an answer. Record the decision in this f
 |---|---|
 | 2026-11-24 | The evaluator does not see the interviewer's live notes. The result stays independent. A live note may disagree with the result; this is accepted. |
 | 2026-11-24 | Login sessions in Redis live 7 days and are extended on each authenticated request. |
+| 2026-11-24 | Passwords are hashed with argon2. A password has 8 to 72 characters. |
+| 2026-11-24 | The login limit counts the client IP from `X-Forwarded-For` set by `web` (nginx). A value sent by the client is not trusted. |
