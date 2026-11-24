@@ -108,8 +108,10 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
             hidden={tab !== key}
             className="rounded-b-lg border border-t-0 border-slate-200 bg-white p-4 shadow-sm sm:p-6"
           >
-            {key === 'tasks' && <TaskListTab modes={modes} />}
-            {key === 'quick-start' && <QuickStartTab modes={modes} modesFailed={modesFailed} />}
+            {key === 'tasks' && <TaskListTab modes={modes} defaultLanguage={user.defaultLanguage} />}
+            {key === 'quick-start' && (
+              <QuickStartTab modes={modes} modesFailed={modesFailed} defaultLanguage={user.defaultLanguage} />
+            )}
           </div>
         ))}
       </main>

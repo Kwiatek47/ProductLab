@@ -1,24 +1,28 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { AvailableTask, ModesResponse } from '../api';
+import type { AvailableTask, Language, ModesResponse } from '../api';
 import { levelLabels, minutes, ownTaskStatusLabels } from '../labels';
 import { ModeChoice } from './ModeChoice';
+import { SessionOptions } from './SessionOptions';
+import { useSessionOptions } from './use-session-options';
 import { useStartSession } from './use-start-session';
 
 interface TaskDialogProps {
   task: AvailableTask;
   modes: ModesResponse | null;
+  /** The user's default conversation language (spec 003/R6). */
+  defaultLanguage: Language;
   onClose: () => void;
 }
 
 /**
  * Task dialog of artboard "2. Strona główna" (spec 003, "User interface"):
- * the task, its level and own status, the choice of one of its modes,
- * "Anuluj" and "Rozpocznij sesję". In iteration 1 the language and the live
- * notes switch are hidden (T20 adds them).
+ * the task, its level and own status, the choice of one of its modes, the
+ * language, the live notes switch, "Anuluj" and "Rozpocznij sesję".
  */
-export function TaskDialog({ task, modes, onClose }: TaskDialogProps) {
+export function TaskDialog({ task, modes, defaultLanguage, onClose }: TaskDialogProps) {
   const taskModes = (modes?.modes ?? []).filter((mode) => task.modes.includes(mode.key));
   const [mode, setMode] = useState('');
+  const options = useSessionOptions(defaultLanguage);
   const { start, busy, error } = useStartSession();
   const dialog = useRef<HTMLDivElement>(null);
   // Until the user picks a mode, the first mode of the task that the app knows is chosen.
@@ -36,7 +40,15 @@ export function TaskDialog({ task, modes, onClose }: TaskDialogProps) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (chosen) start({ mode: chosen.key, level: task.level, taskId: task.id });
+    if (chosen) {
+      start({
+        mode: chosen.key,
+        level: task.level,
+        taskId: task.id,
+        language: options.language,
+        liveNotes: options.liveNotes,
+      });
+    }
   };
 
   return (
@@ -66,6 +78,14 @@ export function TaskDialog({ task, modes, onClose }: TaskDialogProps) {
               <p className="mt-2 text-sm text-slate-500">Ładowanie…</p>
             )}
           </fieldset>
+
+          <SessionOptions
+            name="task-dialog-language"
+            language={options.language}
+            onLanguageChange={options.setLanguage}
+            liveNotes={options.liveNotes}
+            onLiveNotesChange={options.setLiveNotes}
+          />
 
           {chosen && (
             <p className="mt-4 text-sm text-slate-600">

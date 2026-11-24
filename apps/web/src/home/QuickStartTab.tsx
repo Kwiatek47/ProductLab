@@ -1,30 +1,35 @@
 import { useState, type FormEvent } from 'react';
-import type { Level, ModesResponse } from '../api';
+import type { Language, Level, ModesResponse } from '../api';
 import { levelLabels, minutes } from '../labels';
 import { ModeChoice } from './ModeChoice';
+import { SessionOptions } from './SessionOptions';
+import { useSessionOptions } from './use-session-options';
 import { useStartSession } from './use-start-session';
 
 interface QuickStartTabProps {
   modes: ModesResponse | null;
   modesFailed: boolean;
+  /** The user's default conversation language (spec 003/R6). */
+  defaultLanguage: Language;
 }
 
 const LEVELS: Level[] = ['JUNIOR', 'MID', 'SENIOR'];
 
 /**
- * Tab "Szybki start" (spec 003, "User interface"): 1. mode, 2. level, a
- * summary and "Wylosuj i zacznij". The API draws the task (spec 003/R3).
- * In iteration 1 the language and the live notes switch are hidden (T20).
+ * Tab "Szybki start" (spec 003, "User interface"): 1. mode, 2. level,
+ * 3. language, 4. live notes, a summary and "Wylosuj i zacznij". The API
+ * draws the task (spec 003/R3).
  */
-export function QuickStartTab({ modes, modesFailed }: QuickStartTabProps) {
+export function QuickStartTab({ modes, modesFailed, defaultLanguage }: QuickStartTabProps) {
   const [chosenMode, setChosenMode] = useState('');
   const [level, setLevel] = useState<Level>('MID');
+  const options = useSessionOptions(defaultLanguage);
   const { start, busy, error } = useStartSession();
   const mode = modes?.modes.find((candidate) => candidate.key === chosenMode) ?? modes?.modes[0];
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (mode) start({ mode: mode.key, level });
+    if (mode) start({ mode: mode.key, level, language: options.language, liveNotes: options.liveNotes });
   };
 
   return (
@@ -61,6 +66,15 @@ export function QuickStartTab({ modes, modesFailed }: QuickStartTabProps) {
           ))}
         </div>
       </fieldset>
+
+      <SessionOptions
+        name="quick-start-language"
+        numbers={['3. ', '4. ']}
+        language={options.language}
+        onLanguageChange={options.setLanguage}
+        liveNotes={options.liveNotes}
+        onLiveNotesChange={options.setLiveNotes}
+      />
 
       {mode && (
         <p className="mt-4 text-sm text-slate-600">

@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
-import { jsonResponse } from '../test-helpers';
+import { jsonResponse, testUser } from '../test-helpers';
 import { AVAILABLE_URL, page, postedBody, renderHome, stubHome, testTasks, twoModes } from './home-test-helpers';
 
 afterEach(() => {
@@ -34,7 +34,13 @@ describe('Task dialog (spec 003/R2, UI)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rozpocznij sesję' }));
 
     expect(await screen.findByText('Sesja new-session')).toBeInTheDocument();
-    expect(postedBody(fetch)).toEqual({ mode: 'SYSTEM_DESIGN', level: 'SENIOR', taskId: 'task-2' });
+    expect(postedBody(fetch)).toEqual({
+      mode: 'SYSTEM_DESIGN',
+      level: 'SENIOR',
+      taskId: 'task-2',
+      language: 'PL',
+      liveNotes: true,
+    });
   });
 
   it('lets the user choose between the modes of a task with two modes', async () => {
@@ -51,7 +57,45 @@ describe('Task dialog (spec 003/R2, UI)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Rozpocznij sesję' }));
 
     await screen.findByText('Sesja new-session');
-    expect(postedBody(fetch)).toEqual({ mode: 'PRODUCT_SENSE', level: 'MID', taskId: 'task-3' });
+    expect(postedBody(fetch)).toEqual({
+      mode: 'PRODUCT_SENSE',
+      level: 'MID',
+      taskId: 'task-3',
+      language: 'PL',
+      liveNotes: true,
+    });
+  });
+
+  it("shows the language with the user's default language chosen, and live notes on (spec 003/R6)", async () => {
+    stubHome();
+    renderHome({ ...testUser, defaultLanguage: 'EN' });
+
+    const dialog = await openTask('1. Skracacz linków');
+
+    const language = within(dialog).getByRole('group', { name: 'Język rozmowy' });
+    expect(within(language).getByRole('radio', { name: 'angielski' })).toBeChecked();
+    expect(within(language).getByRole('radio', { name: 'polski' })).not.toBeChecked();
+    const notes = within(dialog).getByRole('group', { name: 'Notatki na żywo' });
+    expect(within(notes).getByRole('switch', { name: 'Pokazuj notatki na żywo' })).toBeChecked();
+  });
+
+  it('creates the session with the chosen language and live notes off (spec 003/A10)', async () => {
+    const fetch = stubHome({ 'POST /api/sessions': () => jsonResponse(201, { id: 'new-session' }) });
+    renderHome();
+
+    const dialog = await openTask('2. Czat dla zespołów');
+    fireEvent.click(within(dialog).getByRole('radio', { name: 'angielski' }));
+    fireEvent.click(within(dialog).getByRole('switch', { name: 'Pokazuj notatki na żywo' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rozpocznij sesję' }));
+
+    await screen.findByText('Sesja new-session');
+    expect(postedBody(fetch)).toEqual({
+      mode: 'SYSTEM_DESIGN',
+      level: 'SENIOR',
+      taskId: 'task-2',
+      language: 'EN',
+      liveNotes: false,
+    });
   });
 
   it('selects the first mode the app knows when the first mode of the task is not in GET /api/modes', async () => {

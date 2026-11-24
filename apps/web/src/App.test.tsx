@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { App } from './App';
 import { createdState, FakeSessionSocket, jsonResponse, stubFetch, testModes, testUser } from './test-helpers';
@@ -82,6 +82,25 @@ describe('App', () => {
     expect(await screen.findByRole('button', { name: 'Profil: Jan Kowalski' })).toHaveTextContent('JK');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Witaj, Jan Kowalski!' })).toBeInTheDocument();
+  });
+
+  it('quick start follows the default language saved in the profile (spec 003/R6)', async () => {
+    stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, testUser),
+      'GET /api/modes': modes,
+      'PUT /api/users/me': () => jsonResponse(200, { ...testUser, defaultLanguage: 'EN' }),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Szybki start' }));
+    expect(screen.getByRole('radio', { name: 'polski' })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Profil: Anna Nowak' }));
+    const dialog = screen.getByRole('dialog', { name: 'Profil' });
+    fireEvent.change(within(dialog).getByLabelText('Domyślny język rozmowy'), { target: { value: 'EN' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zapisz' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: 'angielski' })).toBeChecked();
   });
 
   it('deletes the account after confirmation and ends on the login page', async () => {
