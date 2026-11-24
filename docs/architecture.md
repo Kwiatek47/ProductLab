@@ -94,7 +94,7 @@ Principle: code controls the interview flow, the AI only talks. Evaluation is a 
 | Session queue | Code | Handles the events of one session one at a time. If a newer event arrives while the AI prepares an answer, the old answer is dropped. |
 | Board translator | Code | Turns the React Flow board into short text: elements by type, connections, unconnected elements, and a list of changes since the last turn. Moving or resizing an element is not a change. |
 | Interview plan | Code | Tracks the phase, the time, the topics already covered and the planned requirements. Decides when to release a planned requirement. Gives the interviewer one hint per turn. |
-| Session clock | Code | Holds the warning and deadline timers of each session in progress. Ends the session on the session queue, so a running answer is dropped. Rebuilds the timers from the deadlines in Redis when the API starts. |
+| Session clock | Code | Holds the warning and deadline timers of each session in progress. Ends the session on the session queue, so a running answer is dropped. At the end, Sessions saves the live boards before the emptiness check and deletes the live state and the live boards, and the harness forgets the session. Account delete cancels the timers. Rebuilds the timers from the deadlines in Redis when the API starts. |
 | Interviewer | AI, 1 call per turn | Returns one structured answer: `say` (text for the user, may be empty), `notes` (live notes), `coveredTopics`, `requestPhaseChange`. Code and the user decide if the phase really changes. |
 | Evaluator | AI, 1 call per session | Runs after the session. Scores each criterion from the conversation and the boards. It does not see the live notes. Code calculates the overall score. |
 

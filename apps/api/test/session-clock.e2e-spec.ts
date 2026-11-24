@@ -3,7 +3,9 @@ import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { seedTasks } from '../src/catalog/seed-tasks';
+import { SessionClock } from '../src/harness/session-clock';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { LiveBoardStore } from '../src/sessions/live-board.store';
 import { SessionStateStore } from '../src/sessions/session-state.store';
 import { createTestApp, FakeClock } from './test-app';
 import { registerUser, TestUser } from './users';
@@ -236,6 +238,38 @@ describe('Session clock, end and resume', () => {
 
       expect(beforeJoin.error?.code).toBe('INVALID_STATE');
       expect(beforeStart.error?.code).toBe('INVALID_STATE');
+    });
+  });
+
+  describe('with the board and the account', () => {
+    it('saves the live board before the end, so a board element is not ABANDONED, and clears the live board', async () => {
+      const { socket, sessionId } = await startedSession(false);
+      const state = await send<{ phases: { id: string; boardVersion: number }[] }>(socket, 'session:join', { sessionId });
+      const phase = state.data?.phases[0];
+      const update = await send(socket, 'board:update', {
+        phaseId: phase?.id,
+        version: (phase?.boardVersion ?? 0) + 1,
+        nodes: [{ id: 'n1', type: 'db', position: { x: 0, y: 0 }, data: { text: 'Postgres' } }],
+        edges: [],
+      });
+      expect(update.ok).toBe(true);
+
+      const ack = await send<StateData>(socket, 'session:end');
+
+      expect(ack.data?.status).toBe('EVALUATING');
+      const stored = await prisma.sessionPhase.findFirstOrThrow({ where: { sessionId } });
+      expect(stored.board).toMatchObject({ nodes: [{ id: 'n1' }] });
+      expect(await app.get(LiveBoardStore).getAll(sessionId)).toEqual(new Map());
+    });
+
+    it('stops the session timers when the account is deleted', async () => {
+      const { user, sessionId } = await startedSession(true);
+      const cancel = jest.spyOn(app.get(SessionClock), 'cancel');
+
+      await request(app.getHttpServer()).delete('/api/users/me').set('Cookie', user.cookie).expect(204);
+
+      expect(cancel).toHaveBeenCalledWith(sessionId);
+      cancel.mockRestore();
     });
   });
 

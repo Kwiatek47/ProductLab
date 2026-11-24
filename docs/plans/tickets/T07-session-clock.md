@@ -109,9 +109,16 @@ The session has a hard time limit with a warning, the user can end it, an empty 
 - The end does not save a live board yet: before T06, boards live only in PostgreSQL. See the T06 note below.
 - I wrote the first 10 `SessionClock` unit tests in one step, not one at a time as `/tdd` asks.
 
+### Integration with T06, T09, T10, T19 (merge of c78cadf)
+- One `Timers` port (`schedule(delayMs, callback)`) and one `FakeClock` (`advance`, then `await settle()`), both from T06. `SessionClock` uses them. My `common/timers.spec.ts` was dropped; T06's `fake-clock.spec.ts` covers the fake.
+- `endSession` calls `BoardsService.saveBoards` before the emptiness check, and after the end deletes `live-session:<id>` and `live-board:<id>` (`forgetLiveStates`). Test: "saves the live board before the end, so a board element is not ABANDONED, and clears the live board".
+- After a successful end, `SessionClock` calls `HarnessService.stop`, so the seen board and a pending own turn are forgotten. Unit test: "forgets a pending own turn of the harness after the end".
+- Account delete calls `SessionClock.cancel` for each session. Test: "stops the session timers when the account is deleted".
+- web: the board is read only while the connection is lost (test "makes the board read only while the connection is lost (state 2.4)"). After the end, the placeholder shows the read-only board below it (T06 test "shows a read-only board without a palette when the session ended").
+- Verification after the merge: api unit 93 of 93; api e2e 172 of 172 (15 suites), 3 runs in a row; `prisma:check` "No difference detected."; api typecheck and lint exit 0; web 114 of 114; web typecheck, lint and build pass (build warns about a chunk over 500 kB).
+- Open: a `board:update` that arrives while the end runs is not ordered by the row lock. It can be lost, or leave a `live-board:<id>` key until the TTL.
+
 ### For the next agents
-- Merge with T06: `SessionsService.endSession` must save the live board from Redis to PostgreSQL before the emptiness check (`hasNodes` reads `SessionPhase.board`), because the end deletes the Redis live state right after. Keep the board save inside or before the locked transaction.
-- Merge with T19: call `SessionClock.cancel(sessionId)` in the account delete path, next to `HarnessService.stop`. It stops the warning and deadline timers of one session without ending it. `HarnessService.interrupt` (T07) and `SessionQueue.cancel` (T19) both change the queue code.
 - T12: replace the `EvaluationStarter` provider in `HarnessModule`, for example `{ provide: EvaluationStarter, useExisting: EvaluationService }`. `start(sessionId)` is called once, only for `EVALUATING`, after `session:status` is published. It must return at once. T07 does not restart evaluations of sessions left in `EVALUATING` by a restart; T12 should pick them up at start. Replace `EndedPlaceholder` in `SessionPage.tsx` with the result states. The session screen already switches on `session:status`.
 - T14: `SessionClock` handles only the session deadline. Add the phase timer next to it (`track` takes one deadline now). The phase clock in the header already counts to the active phase `endsAt`; make it orange in state 2.3. `useSessionTime` reads the `ACTIVE` phase.
 - T06, T08, T15: add new server events to the `SessionEvent` union. Own timers should use the injected `Timers`; e2e tests advance `FakeClock`, which runs the due timers. In e2e tests, wait for the agent message (`role: 'AGENT'`), not the first `message:new`, before an app closes. Otherwise a running turn logs "Cannot use a pool after calling end on the pool".

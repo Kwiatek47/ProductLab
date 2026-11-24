@@ -169,7 +169,8 @@ export function SessionPage() {
               // A new phase gets a new board component with its own version.
               key={boardPhase.id}
               phase={boardPhase}
-              readOnly={state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
+              // While the connection is lost the board is read only (state 2.4).
+              readOnly={!connected || state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
               send={(update: BoardUpdate) => request('board:update', update)}
               reload={async () => {
                 const fresh = await request<SessionState>('session:join', { sessionId: id });

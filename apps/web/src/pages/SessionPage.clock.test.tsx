@@ -121,6 +121,15 @@ describe('SessionPage clock and end', () => {
     expect(socket.sent.filter((sent) => sent.event === 'session:join')).toHaveLength(2);
   });
 
+  it('makes the board read only while the connection is lost (state 2.4)', async () => {
+    await openWithState();
+    expect(await screen.findByRole('list', { name: 'Paleta' })).toBeInTheDocument();
+
+    act(() => socket.emitFromServer('disconnect', 'transport close'));
+
+    expect(screen.queryByRole('list', { name: 'Paleta' })).not.toBeInTheDocument();
+  });
+
   it('"Zakończ" asks first; "Wróć do rozmowy" closes the question without ending (state 3.1)', async () => {
     await openWithState();
 

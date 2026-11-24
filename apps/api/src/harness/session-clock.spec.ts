@@ -145,6 +145,18 @@ describe('SessionClock', () => {
     expect(session.endCalls).toBe(1);
   });
 
+  it('forgets a pending own turn of the harness after the end', async () => {
+    sessionClock.track('s1', session.deadlineAt);
+    harness.boardChanged('s1');
+
+    await sessionClock.end('s1');
+    session.status = 'IN_PROGRESS';
+    clock.advance(60_000);
+    await settle();
+
+    expect(llm.requests).toHaveLength(0);
+  });
+
   it('emits nothing when the session already ended', async () => {
     session.status = 'ABANDONED';
 

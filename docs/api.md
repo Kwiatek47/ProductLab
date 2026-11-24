@@ -180,7 +180,7 @@ The server detects silence and timers itself. The client does not send them.
 
 `session:start`, `message:send`, `board:update` and `session:end` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
 
-The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R17). Both send `session:status` to every connection of the session. A running agent answer is then dropped.
+The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R17). The live boards are saved to PostgreSQL first. Both send `session:status` to every connection of the session. A running agent answer is then dropped.
 
 `board:update` (spec 004):
 - A node is `{ id, type, position: { x, y }, data: { text } }`. `type` is an element type of the phase palette (product.md, "Boards"). An edge is `{ id, source, target, label? }`. Other fields are rejected.

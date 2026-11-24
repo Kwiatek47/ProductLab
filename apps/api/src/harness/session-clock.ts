@@ -111,7 +111,11 @@ export class SessionClock implements OnApplicationBootstrap, OnModuleDestroy {
     this.ending.add(ending);
     await ending;
     this.ending.delete(ending);
-    if (!failure) return;
+    if (!failure) {
+      // Frees the per-session memory of the harness: the seen board and a pending own turn.
+      this.harness.stop(sessionId);
+      return;
+    }
     // The session is still in progress: keep its hard limit.
     if (deadlineAt !== undefined) this.track(sessionId, Math.max(deadlineAt, this.clock.now() + END_RETRY_MS));
     throw failure.error;

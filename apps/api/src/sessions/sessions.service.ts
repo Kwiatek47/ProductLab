@@ -222,9 +222,10 @@ export class SessionsService {
    * Ends a session in progress (spec 005/R17): the active phase ends, the
    * status becomes EVALUATING, or ABANDONED when there is no user message
    * and no board element. Undefined when the session is not in progress.
-   * Boards are read from PostgreSQL; live boards in Redis are not saved yet.
+   * The live boards are saved first, so a board element counts (spec 004/R6).
    */
   async endSession(sessionId: string): Promise<SessionStatus | undefined> {
+    await this.boards.saveBoards(sessionId);
     const endedAt = new Date(this.clock.now());
     const status = await this.prisma.$transaction(async (tx) => {
       if ((await lockSession(tx, sessionId)) !== 'IN_PROGRESS') return undefined;
@@ -236,7 +237,7 @@ export class SessionsService {
       await tx.sessionPhase.updateMany({ where: { sessionId, status: 'ACTIVE' }, data: { status: 'DONE', endedAt } });
       return status;
     });
-    if (status) await this.liveStates.delete(sessionId);
+    if (status) await this.forgetLiveStates([sessionId]);
     return status;
   }
 
