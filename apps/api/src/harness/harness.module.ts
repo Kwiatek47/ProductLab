@@ -1,14 +1,16 @@
 import { Module } from '@nestjs/common';
+import { EvaluationModule } from '../evaluation/evaluation.module';
+import { EvaluationService } from '../evaluation/evaluation.service';
 import { SessionsModule } from '../sessions/sessions.module';
 import { SessionsService } from '../sessions/sessions.service';
-import { EvaluationStarter, PendingEvaluationStarter } from './evaluation-starter';
+import { EvaluationStarter } from './evaluation-starter';
 import { HarnessService } from './harness.service';
 import { InterviewSessions } from './interview-sessions';
 import { SessionClock } from './session-clock';
 import { SessionLifecycle } from './session-lifecycle';
 
 @Module({
-  imports: [SessionsModule],
+  imports: [SessionsModule, EvaluationModule],
   providers: [
     HarnessService,
     {
@@ -23,8 +25,8 @@ import { SessionLifecycle } from './session-lifecycle';
       useFactory: (sessions: SessionsService): SessionLifecycle => sessions,
       inject: [SessionsService],
     },
-    // T12 replaces it with the evaluation service.
-    { provide: EvaluationStarter, useClass: PendingEvaluationStarter },
+    // The harness starts the evaluation after the end (architecture.md, "Harness -> Evaluation").
+    { provide: EvaluationStarter, useExisting: EvaluationService },
   ],
   exports: [HarnessService, SessionClock],
 })

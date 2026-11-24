@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   api,
@@ -14,6 +14,7 @@ import { BoardPanel, type BoardUpdate } from '../components/BoardPanel';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
 import { LiveNotesPanel } from '../session/LiveNotesPanel';
 import { RequirementsList } from '../session/RequirementsList';
+import { SessionResult } from '../session/SessionResult';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
 import { AgentVoice } from '../voice/agent-voice';
 import type { Recording } from '../voice/recorder';
@@ -35,7 +36,7 @@ const MAX_MESSAGE_LENGTH = 2000;
  * Session screen, artboard "3. Sesja". Brief before the start (state 1.1),
  * then the board and the conversation (state 1.2), the requirements list
  * and the live notes panel (2.1), the clocks, the warning (2.5), the lost
- * connection (2.4) and the end (3.1). The result (T12) comes later.
+ * connection (2.4), the end (3.1), and the end states 3.2 to 3.5 (spec 007).
  */
 export function SessionPage() {
   const { id = '' } = useParams();
@@ -178,11 +179,16 @@ export function SessionPage() {
           onConfirm={async () => {
             const ended = await request<SessionState>('session:end');
             setConfirmingEnd(false);
-            setView((current) =>
-              current.kind === 'ready'
-                ? { kind: 'ready', state: keepShownItems(ended, current.state) }
-                : current,
-            );
+            setView((current) => {
+              if (current.kind !== 'ready') return current;
+              const state = keepShownItems(ended, current.state);
+              // `session:status` can arrive before this acknowledgement, for example COMPLETED
+              // from a fast evaluation (spec 007). The acknowledgement must not undo it.
+              return {
+                kind: 'ready',
+                state: current.state.status === 'IN_PROGRESS' ? state : { ...state, status: current.state.status },
+              };
+            });
           }}
         />
       )}
@@ -209,7 +215,7 @@ export function SessionPage() {
           }}
         />
       ) : state.status !== 'IN_PROGRESS' ? (
-        <EndedPlaceholder status={state.status}>
+        <SessionResult state={state}>
           {boardPhase && (
             <BoardPanel
               key={boardPhase.id}
@@ -219,7 +225,7 @@ export function SessionPage() {
               reload={() => Promise.resolve(undefined)}
             />
           )}
-        </EndedPlaceholder>
+        </SessionResult>
       ) : (
         <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex min-w-0 flex-col gap-4">
@@ -403,33 +409,6 @@ function StatusBanners({ state, warned, connected }: StatusBannersProps) {
         </p>
       )}
     </>
-  );
-}
-
-interface EndedPlaceholderProps {
-  status: SessionStatus;
-  /** The read-only board of the session (spec 004/R8). */
-  children?: ReactNode;
-}
-
-/** After the end, until T12 adds the result states. */
-function EndedPlaceholder({ status, children }: EndedPlaceholderProps) {
-  const abandoned = status === 'ABANDONED';
-  return (
-    <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 p-4 sm:p-6">
-      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h1 className="text-2xl font-bold">{abandoned ? 'Sesja zakończona bez oceny' : 'Sesja zakończona'}</h1>
-        <p className="mt-3 text-slate-700">
-          {abandoned
-            ? 'W sesji nie było żadnej wiadomości ani elementu na tablicy, więc nie dostała oceny.'
-            : 'Oceniamy Twoją sesję. Wynik pojawi się tutaj.'}
-        </p>
-        <Link to="/" className="mt-4 inline-block font-medium text-indigo-700 underline">
-          Wróć do strony głównej
-        </Link>
-      </section>
-      {children}
-    </main>
   );
 }
 

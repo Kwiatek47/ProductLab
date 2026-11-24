@@ -159,8 +159,7 @@ describe('SessionPage clock and end', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Zakończ' }));
     fireEvent.click(screen.getByRole('button', { name: 'Zakończ i oceń' }));
 
-    expect(await screen.findByRole('heading', { name: 'Sesja zakończona' })).toBeInTheDocument();
-    expect(screen.getByText(/Oceniamy Twoją sesję/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Oceniamy Twoją sesję' })).toBeInTheDocument();
     expect(socket.sent.at(-1)).toEqual({ event: 'session:end', payload: undefined });
     expect(screen.queryByRole('timer')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Twoja odpowiedź')).not.toBeInTheDocument();
@@ -172,7 +171,7 @@ describe('SessionPage clock and end', () => {
 
     act(() => socket.emitFromServer('session:status', { status: 'ABANDONED' }));
 
-    expect(screen.getByRole('heading', { name: 'Sesja zakończona bez oceny' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Wróć do strony głównej' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sesja porzucona' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Wróć na stronę główną' })).toBeInTheDocument();
   });
 });

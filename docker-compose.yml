@@ -42,6 +42,7 @@ services:
       # Optional. Without the key the interviewer runs offline (docs/architecture.md, "Fixed rules").
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_INTERVIEWER_MODEL: ${OPENAI_INTERVIEWER_MODEL:-}
+      OPENAI_EVALUATOR_MODEL: ${OPENAI_EVALUATOR_MODEL:-}
       # Optional. Without the key voice is off and the conversation works by text.
       ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
       ELEVENLABS_STT_MODEL: ${ELEVENLABS_STT_MODEL:-}

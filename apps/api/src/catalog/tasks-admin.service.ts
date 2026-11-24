@@ -20,7 +20,7 @@ export interface AdminTaskView {
   createdAt: string;
   updatedAt: string;
   sessionCount: number;
-  /** Average overall score of the task's sessions. Null until results exist (evaluation comes with T12). */
+  /** Average overall score of the task's results (all users), rounded. Null without a result. */
   averageScore: number | null;
 }
 
@@ -48,7 +48,13 @@ export class TasksAdminService {
       }),
       this.prisma.task.count({ where }),
     ]);
-    return { items: tasks.map((task) => toAdminTaskView(task, task._count.sessions)), total, page, limit };
+    const averages = await this.averageScores(tasks.map((task) => task.id));
+    return {
+      items: tasks.map((task) => toAdminTaskView(task, task._count.sessions, averages.get(task.id) ?? null)),
+      total,
+      page,
+      limit,
+    };
   }
 
   async create(dto: CreateTaskDto): Promise<AdminTaskView> {
@@ -56,7 +62,7 @@ export class TasksAdminService {
     const task = await this.prisma.task.create({
       data: { title, text, modes, level, expectedTopics, plannedRequirements },
     });
-    return toAdminTaskView(task, 0);
+    return toAdminTaskView(task, 0, null);
   }
 
   /** Changes the given fields. `archived: false` restores the task (spec 002/R7). Throws 404 for an unknown id. */
@@ -69,12 +75,28 @@ export class TasksAdminService {
         include: { _count: { select: { sessions: true } } },
       })
       .catch(rethrowNotFound);
-    return toAdminTaskView(task, task._count.sessions);
+    const averages = await this.averageScores([task.id]);
+    return toAdminTaskView(task, task._count.sessions, averages.get(task.id) ?? null);
   }
 
   /** Archives the task; it is never deleted, so old sessions keep it (spec 002/R7). Throws 404 for an unknown id. */
   async archive(id: string): Promise<void> {
     await this.prisma.task.update({ where: { id }, data: { archived: true } }).catch(rethrowNotFound);
+  }
+
+  /** The average overall score of all results per task, rounded to an integer (spec 002, "Contracts"). */
+  private async averageScores(taskIds: string[]): Promise<Map<string, number>> {
+    const results = await this.prisma.evaluation.findMany({
+      where: { session: { taskId: { in: taskIds } } },
+      select: { overallScore: true, session: { select: { taskId: true } } },
+    });
+    const scoresByTask = new Map<string, number[]>();
+    for (const { overallScore, session } of results) {
+      scoresByTask.set(session.taskId, [...(scoresByTask.get(session.taskId) ?? []), overallScore]);
+    }
+    return new Map(
+      [...scoresByTask].map(([taskId, scores]) => [taskId, Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length)]),
+    );
   }
 }
 
@@ -86,7 +108,7 @@ function rethrowNotFound(error: unknown): never {
   throw error;
 }
 
-function toAdminTaskView(task: Task, sessionCount: number): AdminTaskView {
+function toAdminTaskView(task: Task, sessionCount: number, averageScore: number | null): AdminTaskView {
   return {
     id: task.id,
     number: task.number,
@@ -100,6 +122,6 @@ function toAdminTaskView(task: Task, sessionCount: number): AdminTaskView {
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
     sessionCount,
-    averageScore: null,
+    averageScore,
   };
 }

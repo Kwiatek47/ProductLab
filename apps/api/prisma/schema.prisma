@@ -106,6 +106,7 @@ model Session {
   deadlineAt        DateTime?
   phases            SessionPhase[]
   requirements      Requirement[]
+  evaluation        Evaluation?
 
   @@index([userId, status])
 }
@@ -175,4 +176,33 @@ model Observation {
   createdAt      DateTime
 
   @@index([sessionPhaseId, seq])
+}
+
+/// Result of a COMPLETED session (spec 007/R5). `overallScore` is from 0 to 100, calculated by code (spec 007/R4).
+/// `strengths` and `improvements` hold exactly 3 texts each, in the session language.
+model Evaluation {
+  id              String           @id @default(uuid())
+  session         Session          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId       String           @unique
+  overallScore    Int
+  strengths       String[]
+  improvements    String[]
+  createdAt       DateTime
+  criterionScores CriterionScore[]
+}
+
+/// Score of one criterion (spec 007/R5). The key and the Polish name are stored, so an old result
+/// stays readable after the definitions change. `order` keeps the order of the definitions.
+model CriterionScore {
+  id            String     @id @default(uuid())
+  evaluation    Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  evaluationId  String
+  order         Int
+  phaseKey      String
+  criterionKey  String
+  criterionName String
+  score         Int
+  justification String
+
+  @@unique([evaluationId, criterionKey])
 }

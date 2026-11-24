@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
+import type { EvaluationInput } from '../evaluation/evaluator';
 import type { Language, MessageSource, Prisma, SessionStatus } from '../generated/prisma/client';
 import type { TurnData } from '../harness/interview-sessions';
 import type { InterviewerNote } from '../harness/interviewer';
@@ -340,6 +341,45 @@ export class SessionsService {
     return status;
   }
 
+  /**
+   * What the evaluator reads of an EVALUATING session (spec 007/R2): the
+   * phases that ran with their final boards (saved at the end) and their
+   * conversations, the task with hidden notes and the released requirements.
+   * Never the live notes. Undefined for another status or a deleted session.
+   */
+  async evaluationInput(sessionId: string): Promise<EvaluationInput | undefined> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      include: {
+        task: true,
+        phases: { where: { startedAt: { not: null } }, orderBy: { order: 'asc' } },
+        requirements: { where: { releasedAt: { not: null } }, orderBy: [{ releasedAt: 'asc' }, { id: 'asc' }] },
+      },
+    });
+    if (session?.status !== 'EVALUATING') return undefined;
+    const messages = await this.messagesOf(sessionId);
+    return {
+      sessionId,
+      language: session.language,
+      level: session.level,
+      task: { title: session.task.title, text: session.task.text, expectedTopics: session.task.expectedTopics },
+      requirements: session.requirements.map((requirement) => requirement.text),
+      phases: session.phases.map((phase) => ({
+        key: phase.phaseKey,
+        board: readableBoard(phase.board),
+        messages: messages
+          .filter((message) => message.sessionPhaseId === phase.id)
+          .map((message) => ({ role: message.role, text: message.text })),
+      })),
+    };
+  }
+
+  /** Ids of the sessions that wait for their evaluation, for example after a restart (spec 007/R10). */
+  async evaluatingSessionIds(): Promise<string[]> {
+    const sessions = await this.prisma.session.findMany({ where: { status: 'EVALUATING' }, select: { id: true } });
+    return sessions.map(({ id }) => id);
+  }
+
   /** Deadlines of all sessions in progress: from Redis, or from PostgreSQL when Redis lost them (spec 005/R18). */
   async liveDeadlines(): Promise<LiveDeadline[]> {
     const sessions = await this.prisma.session.findMany({
@@ -426,6 +466,19 @@ export class SessionsService {
 async function lockSession(tx: Prisma.TransactionClient, sessionId: string): Promise<string | undefined> {
   const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "Session" WHERE id = ${sessionId} FOR UPDATE`;
   return rows[0]?.status;
+}
+
+/**
+ * A stored board for reading: nodes without a text get an empty text. Every
+ * board written through `board:update` is valid; this keeps an older or hand
+ * made document from breaking the evaluation.
+ */
+function readableBoard(stored: unknown): Board {
+  const board = stored as Partial<Board> | null;
+  return {
+    nodes: (board?.nodes ?? []).map((node) => ({ ...node, data: { ...node.data, text: node.data?.text ?? '' } })),
+    edges: board?.edges ?? [],
+  };
 }
 
 /** True when a stored board (React Flow nodes and edges) has at least one element. */

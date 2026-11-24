@@ -88,6 +88,14 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
     });
   }
 
+  /** A COMPLETED session with its result (spec 007/R5). */
+  async function addScoredSession(user: TestUser, task: Task, overallScore: number) {
+    const session = await addSession(user, task, 'COMPLETED');
+    await prisma.evaluation.create({
+      data: { sessionId: session.id, overallScore, strengths: ['a', 'b', 'c'], improvements: ['d', 'e', 'f'], createdAt: new Date() },
+    });
+  }
+
   function available(user: TestUser, query = ''): request.Test {
     return request(app.getHttpServer()).get(`/api/tasks/available?limit=100${query}`).set('Cookie', user.cookie);
   }
@@ -123,6 +131,25 @@ describe('GET /api/tasks/available (real PostgreSQL)', () => {
     expect(itemOf(page, tried)?.status).toBe('TRIED');
     expect(itemOf(page, fresh)?.status).toBe('NEW');
     expect(JSON.stringify(response.body)).not.toMatch(/expectedTopics|plannedRequirements|Ukryte|ukryty/);
+  });
+
+  it('shows the best score 66 for a task with a COMPLETED session scored 66, and null without a result (002/A6)', async () => {
+    const user = await register();
+    const other = await register();
+    const solved = await createTask();
+    const tried = await createTask();
+    const fresh = await createTask();
+    await addScoredSession(user, solved, 66);
+    await addScoredSession(user, solved, 41);
+    await addSession(user, tried, 'ABANDONED');
+    // Another user's better score does not count.
+    await addScoredSession(other, solved, 90);
+
+    const page = (await available(user).expect(200)).body as AvailablePage;
+
+    expect(itemOf(page, solved)).toMatchObject({ status: 'SOLVED', bestScore: 66 });
+    expect(itemOf(page, tried)).toMatchObject({ status: 'TRIED', bestScore: null });
+    expect(itemOf(page, fresh)).toMatchObject({ status: 'NEW', bestScore: null });
   });
 
   it('filters by mode, level and own status, and returns only matching tasks', async () => {

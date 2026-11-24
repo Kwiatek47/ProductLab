@@ -13,7 +13,7 @@ export interface SessionListItem {
   language: Language;
   createdAt: string;
   task: { id: string; number: number; title: string };
-  /** Null until T12 stores evaluations. */
+  /** The overall score of the result (spec 007/R4); null without a result. */
   overallScore: number | null;
 }
 
@@ -36,7 +36,10 @@ export class SessionListService {
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip: (page - 1) * limit,
         take: limit,
-        include: { task: { select: { id: true, number: true, title: true } } },
+        include: {
+          task: { select: { id: true, number: true, title: true } },
+          evaluation: { select: { overallScore: true } },
+        },
       }),
     ]);
     return {
@@ -48,7 +51,7 @@ export class SessionListService {
         language: session.language,
         createdAt: session.createdAt.toISOString(),
         task: session.task,
-        overallScore: null,
+        overallScore: session.evaluation?.overallScore ?? null,
       })),
       total,
       page,

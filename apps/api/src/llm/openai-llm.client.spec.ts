@@ -27,7 +27,7 @@ describe('OpenAiLlmClient (fetch is stubbed, no real API call)', () => {
 
   it('sends the model, the key, the messages and the JSON schema, and returns the answer text', async () => {
     const fetch = stubFetch(200, { choices: [{ message: { content: '{"say":"Hi"}' } }] });
-    const client = new OpenAiLlmClient({ apiKey: 'test-key', interviewerModel: 'test-model' });
+    const client = new OpenAiLlmClient({ apiKey: 'test-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
 
     const answer = await client.complete(request);
 
@@ -45,9 +45,19 @@ describe('OpenAiLlmClient (fetch is stubbed, no real API call)', () => {
     });
   });
 
+  it('uses the evaluator model for an evaluator request (spec 007/R2)', async () => {
+    const fetch = stubFetch(200, { choices: [{ message: { content: '{}' } }] });
+    const client = new OpenAiLlmClient({ apiKey: 'test-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
+
+    await client.complete({ ...request, purpose: 'evaluator', schemaName: 'session_evaluation' });
+
+    const [, init] = fetch.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toMatchObject({ model: 'eval-model' });
+  });
+
   it('rejects on an HTTP error without the key in the message', async () => {
     stubFetch(429, { error: { message: 'Rate limit' } });
-    const client = new OpenAiLlmClient({ apiKey: 'secret-key', interviewerModel: 'test-model' });
+    const client = new OpenAiLlmClient({ apiKey: 'secret-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
 
     const error = (await client.complete(request).catch((reason: unknown) => reason)) as Error;
 
@@ -57,7 +67,7 @@ describe('OpenAiLlmClient (fetch is stubbed, no real API call)', () => {
 
   it('rejects when the answer has no content, for example a refusal', async () => {
     stubFetch(200, { choices: [{ message: { content: null, refusal: 'No' } }] });
-    const client = new OpenAiLlmClient({ apiKey: 'test-key', interviewerModel: 'test-model' });
+    const client = new OpenAiLlmClient({ apiKey: 'test-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
 
     await expect(client.complete(request)).rejects.toThrow('no content');
   });

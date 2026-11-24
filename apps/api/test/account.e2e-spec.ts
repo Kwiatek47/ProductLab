@@ -30,6 +30,8 @@ interface OwnedIds {
   messageIds: string[];
   requirementIds: string[];
   observationIds: string[];
+  evaluationIds: string[];
+  criterionScoreIds: string[];
   loginSessionIds: string[];
 }
 
@@ -108,6 +110,34 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
     });
   }
 
+  /** An earlier COMPLETED session of the user on the same task, with its result (spec 007/R5). */
+  async function completedSession(userId: string, liveSessionId: string): Promise<void> {
+    const live = await prisma.session.findUniqueOrThrow({ where: { id: liveSessionId } });
+    await prisma.session.create({
+      data: {
+        userId,
+        taskId: live.taskId,
+        mode: live.mode,
+        level: live.level,
+        language: live.language,
+        liveNotes: true,
+        status: 'COMPLETED',
+        definitionVersion: live.definitionVersion,
+        evaluation: {
+          create: {
+            overallScore: 66,
+            strengths: ['a', 'b', 'c'],
+            improvements: ['d', 'e', 'f'],
+            createdAt: new Date(),
+            criterionScores: {
+              create: [{ order: 0, phaseKey: 'system_design', criterionKey: 'scaling', criterionName: 'Skalowanie', score: 4, justification: 'ok' }],
+            },
+          },
+        },
+      },
+    });
+  }
+
   /**
    * A started session with a conversation, a live note, a covered topic and a
    * released requirement, joined by `socket`.
@@ -162,6 +192,11 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       where: { sessionPhase: { session: { userId } } },
       select: { id: true },
     });
+    const evaluations = await prisma.evaluation.findMany({ where: { session: { userId } }, select: { id: true } });
+    const criterionScores = await prisma.criterionScore.findMany({
+      where: { evaluation: { session: { userId } } },
+      select: { id: true },
+    });
     return {
       userId,
       sessionIds: sessions.map(({ id }) => id),
@@ -169,6 +204,8 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       messageIds: messages.map(({ id }) => id),
       requirementIds: requirements.map(({ id }) => id),
       observationIds: observations.map(({ id }) => id),
+      evaluationIds: evaluations.map(({ id }) => id),
+      criterionScoreIds: criterionScores.map(({ id }) => id),
       loginSessionIds: cookies.map((cookie) => cookie.slice('productlab_session='.length)),
     };
   }
@@ -187,6 +224,8 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       Message: await prisma.message.count({ where: { id: { in: ids.messageIds } } }),
       Requirement: await prisma.requirement.count({ where: { id: { in: ids.requirementIds } } }),
       Observation: await prisma.observation.count({ where: { id: { in: ids.observationIds } } }),
+      Evaluation: await prisma.evaluation.count({ where: { id: { in: ids.evaluationIds } } }),
+      CriterionScore: await prisma.criterionScore.count({ where: { id: { in: ids.criterionScoreIds } } }),
     };
   }
 
@@ -269,10 +308,13 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       const secondCookie = await loginAgain(user);
       const socket = await connect(user.cookie);
       const sessionId = await liveSession(user, socket);
+      await completedSession(user.id, sessionId);
       const ids = await ownedIds(user.id, [user.cookie, secondCookie]);
       const { taskId } = await prisma.session.findUniqueOrThrow({ where: { id: sessionId } });
       expect(ids.messageIds.length).toBeGreaterThanOrEqual(3);
       expect(ids.observationIds).toHaveLength(1);
+      expect(ids.evaluationIds).toHaveLength(1);
+      expect(ids.criterionScoreIds).toHaveLength(1);
       expect(ids.requirementIds.length).toBeGreaterThanOrEqual(1);
       expect(await redisKeysOf(ids)).toEqual(
         expect.arrayContaining([
@@ -296,6 +338,8 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
         Message: 0,
         Requirement: 0,
         Observation: 0,
+        Evaluation: 0,
+        CriterionScore: 0,
       });
       expect(await prisma.task.count({ where: { id: taskId } })).toBe(1);
       expect(await redisKeysOf(ids)).toEqual([]);

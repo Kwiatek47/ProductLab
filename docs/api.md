@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -105,14 +105,14 @@ Bodies:
 `GET /api/tasks/available` (spec 002/R5):
 - Query: `mode` (a mode key), `level`, `status` (`NEW`, `TRIED` or `SOLVED`), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). All optional. An unknown value or field gives 400 with one `details` entry per bad field.
 - Response 200: `{ items, total, page, limit }`, ordered by task number. Item: `{ id, number, title, text, modes, level, status, bestScore }`.
-- `status` is the user's own status: `NEW` (no session on the task), `TRIED` (sessions, none `COMPLETED`), `SOLVED` (at least one `COMPLETED`). `bestScore` is the highest overall score of the user's sessions on the task, or null. Until evaluations exist (T12) it is always null.
+- `status` is the user's own status: `NEW` (no session on the task), `TRIED` (sessions, none `COMPLETED`), `SOLVED` (at least one `COMPLETED`). `bestScore` is the highest overall score of the user's results on the task, or null when the user has no result on it.
 - Archived tasks are not listed. Hidden notes are never in the response.
 
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
 
 Admin task catalog (spec 002/R3, R6, R7):
 - A logged-in user without the `ADMIN` role gets 403 with message `Role ADMIN required`. The role check runs before the body is validated and before the task is looked up.
-- Admin task item: `{ id, number, title, text, modes, level, expectedTopics, plannedRequirements, archived, createdAt, updatedAt, sessionCount, averageScore }`. `averageScore` is the average overall score of the task's sessions, or null. It is always null until results exist (T12).
+- Admin task item: `{ id, number, title, text, modes, level, expectedTopics, plannedRequirements, archived, createdAt, updatedAt, sessionCount, averageScore }`. `averageScore` is the average overall score of all results on the task (all users), rounded to an integer, or null when the task has no result. Sessions without a result do not count.
 - `GET /api/tasks` query: `mode` (a mode key), `level`, `archived` (`true` or `false`; without it the list has both), `search` (part of the title, any letter case, up to 120 characters), `page` (default 1), `limit` (1 to 100, default 20). Response: `{ items, total, page, limit }`, items ordered by `number`. An unknown query parameter gives 400.
 - `POST /api/tasks` body: `{ title, text, modes, level, expectedTopics, plannedRequirements }`. `title` has 3 to 120 characters, `text` 10 to 2000, neither only spaces. `modes` has 1 or more different mode keys from `GET /api/modes`. `expectedTopics` has 1 to 10 items of 1 to 100 characters. `plannedRequirements` has 3 to 4 items of 10 to 300 characters. Response 201: the admin task item.
 - `PUT /api/tasks/:id` body: any of the `POST` fields with the same rules, plus `archived` (boolean). A field that is sent must be valid; `null` is not allowed. `{ "archived": false }` restores an archived task. Response 200: the admin task item.
@@ -144,9 +144,38 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 
 `GET /api/sessions` (spec 008/R1; the home page uses `?status=CREATED,IN_PROGRESS` for the active session banner, spec 003/R5):
 - Query: `status` (optional, comma-separated list of session statuses), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
-- Response 200: `{ items, total, page, limit }`, newest first. Item: `{ id, status, mode, level, language, createdAt, task: { id, number, title }, overallScore }`. `overallScore` is null until evaluations exist (T12).
+- Response 200: `{ items, total, page, limit }`, newest first. Item: `{ id, status, mode, level, language, createdAt, task: { id, number, title }, overallScore }`. `overallScore` is the score of the result (0 to 100), or null when the session has no result.
 
 `DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
+
+`GET /api/sessions/:id/evaluation` (spec 007/R7):
+- Response 200 for an own `COMPLETED` session:
+
+```json
+{
+  "sessionId": "…",
+  "overallScore": 66,
+  "strengths": ["…", "…", "…"],
+  "improvements": ["…", "…", "…"],
+  "createdAt": "2026-11-24T10:16:00.000Z",
+  "phases": [
+    {
+      "key": "system_design",
+      "name": "Projekt systemu",
+      "criteria": [{ "key": "scaling", "name": "Skalowanie", "score": 3, "justification": "…" }]
+    }
+  ]
+}
+```
+
+- `overallScore` is from 0 to 100, calculated by code: `round((s - 1) / 4 * 100)`, where `s` is the average of the criterion scores (spec 007/R4). Each `score` is an integer from 1 to 5. `strengths` and `improvements` have exactly 3 texts. The texts are in the session language. The criterion `name` is the Polish name stored with the result.
+- `phases` groups the criteria by phase, in the order of the session phases. Only phases that ran have criteria.
+- Any other status, another user's session or an unknown id: 404 with message `Evaluation not found`.
+- The retry `POST /api/sessions/:id/evaluation` comes with T16.
+
+Evaluation (spec 007/R1 to R6, R9, R10):
+- After `session:status` `EVALUATING`, the server evaluates the session in the background. On success it stores the result, sets `COMPLETED` and sends `session:status` `COMPLETED`. When the evaluator gives two invalid answers (or two calls fail, or an unexpected error happens), it sets `EVALUATION_FAILED` and sends `session:status` `EVALUATION_FAILED`. The conversation and the boards stay.
+- An `ABANDONED` session is never evaluated. A session in `EVALUATING` when the API starts is evaluated again. An API shutdown stops a running evaluation; the session stays `EVALUATING` until the next start.
 
 ### HTTP codes
 
@@ -224,7 +253,7 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |
 | `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
 | `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends (`secondsLeft` is 300). Sent once. It is not sent again after a restart inside the last 5 minutes: the client also shows the warning from `deadlineAt`. |
-| `session:status` | `status` | Status change, for example `EVALUATING` or `COMPLETED` |
+| `session:status` | `status` | Status change: `EVALUATING` or `ABANDONED` at the end, then `COMPLETED` or `EVALUATION_FAILED` when the evaluation finishes |
 | `error` | `code`, `message` | Error not linked to a specific client event |
 
 ### Error codes

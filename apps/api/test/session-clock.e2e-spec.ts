@@ -151,7 +151,8 @@ describe('Session clock, end and resume', () => {
 
       expect(await status).toEqual({ status: 'EVALUATING' });
       const stored = await prisma.session.findUniqueOrThrow({ where: { id: sessionId }, include: { phases: true } });
-      expect(stored.status).toBe('EVALUATING');
+      // The evaluation (T12) runs in the background and may have finished already.
+      expect(['EVALUATING', 'COMPLETED']).toContain(stored.status);
       expect(stored.endedAt?.getTime()).toBe(clock.now());
       expect(stored.phases.map((phase) => phase.status)).toEqual(['DONE']);
       expect(stored.phases[0]?.endedAt?.getTime()).toBe(clock.now());
@@ -190,9 +191,12 @@ describe('Session clock, end and resume', () => {
       const ack = await send<StateData>(socket, 'session:end');
 
       expect(ack.ok).toBe(true);
-      expect(ack.data).toMatchObject({ status: 'EVALUATING', endedAt: new Date(clock.now()).toISOString(), agentThinking: false });
+      expect(ack.data).toMatchObject({ endedAt: new Date(clock.now()).toISOString(), agentThinking: false });
+      // The acknowledgement is read after the evaluation (T12) started; a fast evaluation may have finished.
+      expect(['EVALUATING', 'COMPLETED']).toContain(ack.data?.status);
       expect(await status).toEqual({ status: 'EVALUATING' });
-      expect((await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).status).toBe('EVALUATING');
+      // The evaluation (T12) runs in the background and may have finished already.
+      expect(['EVALUATING', 'COMPLETED']).toContain((await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).status);
     });
 
     it('gives ABANDONED for an empty session', async () => {
@@ -205,7 +209,10 @@ describe('Session clock, end and resume', () => {
 
     it('gives INVALID_STATE for a second end, and the deadline later emits nothing', async () => {
       const { socket } = await startedSession(true);
+      const evaluated = next<{ status: string }>(socket, 'session:status', ({ status }) => status === 'COMPLETED');
       await send(socket, 'session:end');
+      // The evaluation of the first end (T12) emits COMPLETED; nothing comes after it.
+      await evaluated;
       const statuses = record(socket, 'session:status');
       const warnings = record(socket, 'timer:warning');
 
@@ -256,7 +263,8 @@ describe('Session clock, end and resume', () => {
 
       const ack = await send<StateData>(socket, 'session:end');
 
-      expect(ack.data?.status).toBe('EVALUATING');
+      // Not ABANDONED. The evaluation (T12) may have finished before the acknowledgement.
+      expect(['EVALUATING', 'COMPLETED']).toContain(ack.data?.status);
       const stored = await prisma.sessionPhase.findFirstOrThrow({ where: { sessionId } });
       expect(stored.board).toMatchObject({ nodes: [{ id: 'n1' }] });
       expect(await app.get(LiveBoardStore).getAll(sessionId)).toEqual(new Map());
@@ -337,7 +345,8 @@ describe('Session clock, end and resume', () => {
       prisma = app.get(PrismaService);
 
       const stored = await prisma.session.findUniqueOrThrow({ where: { id: sessionId } });
-      expect(stored.status).toBe('EVALUATING');
+      // The close stops the evaluation that the end started (T12), unless it already finished.
+      expect(['EVALUATING', 'COMPLETED']).toContain(stored.status);
       expect(stored.endedAt?.getTime()).toBe(clock.now());
     });
   });

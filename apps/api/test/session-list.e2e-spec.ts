@@ -75,6 +75,22 @@ describe('GET /api/sessions (real PostgreSQL)', () => {
     });
   });
 
+  it('gives the overall score of a COMPLETED session and null for one without a result', async () => {
+    const user = await registerUser(app);
+    const completed = await addSession(user, 'COMPLETED', '2026-11-20T10:00:00Z');
+    await prisma.evaluation.create({
+      data: { sessionId: completed.id, overallScore: 66, strengths: ['a', 'b', 'c'], improvements: ['d', 'e', 'f'], createdAt: new Date() },
+    });
+    const failed = await addSession(user, 'EVALUATION_FAILED', '2026-11-21T10:00:00Z');
+
+    const response = await list(user).expect(200);
+
+    expect((response.body as { items: { id: string; overallScore: number | null }[] }).items).toEqual([
+      expect.objectContaining({ id: failed.id, overallScore: null }),
+      expect.objectContaining({ id: completed.id, overallScore: 66 }),
+    ]);
+  });
+
   it('returns all own sessions without a filter', async () => {
     const user = await registerUser(app);
     await addSession(user, 'COMPLETED', '2026-11-20T10:00:00Z');
