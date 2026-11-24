@@ -1,6 +1,6 @@
 # 005: Live interview
 
-- Status: `draft`
+- Status: `approved`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F5, F6 (text part)
 - Requirements from [requirements.md](../requirements.md): FR8, FR9, FR10 (end part), FR12, NFR2, NFR4, NFR5, NFR6, NFR11, NFR15

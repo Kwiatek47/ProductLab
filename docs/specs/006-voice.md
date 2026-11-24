@@ -1,6 +1,6 @@
 # 006: Voice conversation
 
-- Status: `draft`
+- Status: `approved`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F6 (voice part)
 - Requirements from [requirements.md](../requirements.md): FR7, NFR3, NFR10
