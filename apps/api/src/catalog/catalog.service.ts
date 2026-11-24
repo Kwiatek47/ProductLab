@@ -1,0 +1,41 @@
+import { Injectable } from '@nestjs/common';
+import { Random } from '../common/random';
+import { Level, Task } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+/** Tasks from the database (spec 002). Modes and phases come from definitions.ts. */
+@Injectable()
+export class CatalogService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly random: Random,
+  ) {}
+
+  /**
+   * A random active task for the mode and level (spec 003/R3).
+   * Tasks the user has never COMPLETED come first. Returns null when no task matches.
+   */
+  async drawTask(userId: string, mode: string, level: Level): Promise<Task | null> {
+    const candidates = await this.prisma.task.findMany({
+      where: { archived: false, level, modes: { has: mode } },
+      orderBy: { number: 'asc' },
+    });
+    if (candidates.length === 0) return null;
+    const solved = await this.prisma.session.findMany({
+      where: { userId, status: 'COMPLETED', taskId: { in: candidates.map((task) => task.id) } },
+      select: { taskId: true },
+      distinct: ['taskId'],
+    });
+    return chooseTask(candidates, new Set(solved.map((session) => session.taskId)), this.random);
+  }
+}
+
+/** Picks from the unsolved tasks, or from all of them when every task is solved. */
+export function chooseTask<T extends { id: string }>(
+  candidates: readonly T[],
+  solvedIds: ReadonlySet<string>,
+  random: Random,
+): T {
+  const unsolved = candidates.filter((task) => !solvedIds.has(task.id));
+  return random.pick(unsolved.length > 0 ? unsolved : candidates);
+}

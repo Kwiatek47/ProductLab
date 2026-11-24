@@ -19,6 +19,8 @@ export interface ErrorBody {
   error: string;
   message: string;
   details?: FieldError[];
+  /** 409 on POST /api/sessions: the id of the user's active session (spec 003/R5). */
+  activeSessionId?: string;
 }
 
 /** Turns every exception of a REST request into the common error format. */
@@ -45,7 +47,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const message =
       typeof response === 'string' ? response : messageOf(response) ?? exception.message;
     const details = typeof response === 'object' ? detailsOf(response) : undefined;
-    return { ...errorBody(statusCode, message), ...(details ? { details } : {}) };
+    const activeSessionId = typeof response === 'object' ? activeSessionIdOf(response) : undefined;
+    return {
+      ...errorBody(statusCode, message),
+      ...(details ? { details } : {}),
+      ...(activeSessionId ? { activeSessionId } : {}),
+    };
   }
 }
 
@@ -63,4 +70,9 @@ function messageOf(response: object): string | undefined {
 function detailsOf(response: object): FieldError[] | undefined {
   const details = (response as { details?: unknown }).details;
   return Array.isArray(details) ? (details as FieldError[]) : undefined;
+}
+
+function activeSessionIdOf(response: object): string | undefined {
+  const id = (response as { activeSessionId?: unknown }).activeSessionId;
+  return typeof id === 'string' ? id : undefined;
 }

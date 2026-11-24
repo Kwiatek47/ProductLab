@@ -23,12 +23,132 @@ enum Language {
 
 /// Account (spec 001). The email is stored in lower case, so it is unique without regard to letter case.
 model User {
-  id              String   @id @default(uuid())
-  email           String   @unique
+  id              String    @id @default(uuid())
+  email           String    @unique
   passwordHash    String
   displayName     String
-  role            Role     @default(USER)
-  defaultLanguage Language @default(PL)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  role            Role      @default(USER)
+  defaultLanguage Language  @default(PL)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  sessions        Session[]
+}
+
+enum Level {
+  JUNIOR
+  MID
+  SENIOR
+}
+
+enum SessionStatus {
+  CREATED
+  IN_PROGRESS
+  EVALUATING
+  COMPLETED
+  EVALUATION_FAILED
+  ABANDONED
+}
+
+enum PhaseStatus {
+  PENDING
+  ACTIVE
+  DONE
+}
+
+enum MessageRole {
+  USER
+  AGENT
+}
+
+enum MessageSource {
+  TEXT
+  VOICE
+}
+
+/// Task from the catalog (spec 002/R3). Archived, never deleted.
+/// `modes` holds mode keys from the code definitions (src/catalog/definitions.ts).
+model Task {
+  id                  String    @id @default(uuid())
+  number              Int       @unique @default(autoincrement())
+  title               String
+  text                String
+  modes               String[]
+  level               Level
+  /// Hidden note for the interviewer: expected topics. Never sent to a user.
+  expectedTopics      String[]
+  /// Hidden note for the interviewer: 3 to 4 planned new requirements. Never sent to a user.
+  plannedRequirements String[]
+  archived            Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  sessions            Session[]
+}
+
+/// One interview (spec 003). `mode` is a mode key from the code definitions.
+model Session {
+  id                String         @id @default(uuid())
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  task              Task           @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  taskId            String
+  mode              String
+  level             Level
+  language          Language
+  liveNotes         Boolean
+  status            SessionStatus  @default(CREATED)
+  definitionVersion String
+  createdAt         DateTime       @default(now())
+  startedAt         DateTime?
+  endedAt           DateTime?
+  deadlineAt        DateTime?
+  phases            SessionPhase[]
+  requirements      Requirement[]
+
+  @@index([userId, status])
+}
+
+/// One phase of a session. `phaseKey` is a phase key from the code definitions.
+/// `board` is one React Flow document (nodes and edges) with a version number.
+model SessionPhase {
+  id           String        @id @default(uuid())
+  session      Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId    String
+  order        Int
+  phaseKey     String
+  status       PhaseStatus   @default(PENDING)
+  board        Json          @default("{\"nodes\":[],\"edges\":[]}")
+  boardVersion Int           @default(0)
+  startedAt    DateTime?
+  endsAt       DateTime?
+  endedAt      DateTime?
+  messages     Message[]
+  requirements Requirement[]
+
+  @@unique([sessionId, order])
+}
+
+/// A planned requirement of a session. `sessionPhaseId` and `releasedAt` stay null until it is released.
+model Requirement {
+  id             String        @id @default(uuid())
+  session        Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId      String
+  sessionPhase   SessionPhase? @relation(fields: [sessionPhaseId], references: [id], onDelete: Cascade)
+  sessionPhaseId String?
+  text           String
+  releasedAt     DateTime?
+}
+
+/// Text from the user or the agent (spec 005).
+/// `seq` keeps the order of messages written in the same millisecond.
+model Message {
+  id             String        @id @default(uuid())
+  seq            Int           @unique @default(autoincrement())
+  sessionPhase   SessionPhase  @relation(fields: [sessionPhaseId], references: [id], onDelete: Cascade)
+  sessionPhaseId String
+  role           MessageRole
+  source         MessageSource @default(TEXT)
+  text           String
+  createdAt      DateTime
+
+  @@index([sessionPhaseId, seq])
 }
