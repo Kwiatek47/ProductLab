@@ -27,6 +27,22 @@ export interface TurnData {
   board: Board;
   /** The conversation so far, oldest first. */
   messages: { role: MessageRole; text: string }[];
+  /** The phase after the current one. Undefined in the last phase: it gets no proposal (spec 005/R13). */
+  nextPhase: PhaseView | undefined;
+  /** True while a proposal of the next phase waits for the user (spec 005/R14). */
+  pendingPhaseProposal: boolean;
+  /** Milliseconds since the Unix epoch. No proposal before this time, for example 3 minutes after a decline. 0 when free. */
+  nextProposalAt: number;
+  /** Final boards of the earlier phases, oldest first (spec 005/R8). */
+  earlierBoards: { phaseName: string; board: Board }[];
+}
+
+/** A phase as the user sees it in a proposal (`phase:proposed`). */
+export interface PhaseView {
+  id: string;
+  key: string;
+  /** Polish name. */
+  name: string;
 }
 
 /**
@@ -48,4 +64,9 @@ export abstract class InterviewSessions {
   abstract saveObservations(sessionId: string, phaseId: string, notes: InterviewerNote[]): Promise<ObservationView[]>;
   /** Adds expected topics to the covered ones of the session. */
   abstract addCoveredTopics(sessionId: string, topics: string[]): Promise<void>;
+  /**
+   * Stores a proposal of the next phase that waits for the user (spec 005/R13).
+   * False when a proposal already waits or the session is not in progress.
+   */
+  abstract proposePhase(sessionId: string, nextPhaseId: string): Promise<boolean>;
 }

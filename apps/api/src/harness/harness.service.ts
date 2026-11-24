@@ -9,7 +9,7 @@ import { boardChanges, describeBoard } from './board-translator';
 import { buildInterviewerRequest } from './context-builder';
 import { coveredExpectedTopics, uncoveredTopics } from './covered-topics';
 import { interviewHint, isOwnInitiative, TurnTrigger } from './interview-plan';
-import { InterviewSessions, TurnData } from './interview-sessions';
+import { InterviewSessions, PhaseView, TurnData } from './interview-sessions';
 import { InterviewerAnswer, Interviewer } from './interviewer';
 import { OwnTurnTriggers } from './own-turn-triggers';
 import { dueRequirement } from './requirement-release';
@@ -21,7 +21,7 @@ import { SessionQueue } from './session-queue';
  */
 const RECORDING_LIMIT_MILLISECONDS = 65_000;
 
-/** An event on the session queue. Silence (iteration 2) and the phase timer (T14) come later. */
+/** An event on the session queue. */
 export interface HarnessEvent {
   type: TurnTrigger;
 }
@@ -75,9 +75,27 @@ export class HarnessService {
     this.ownTurns = new OwnTurnTriggers(clock, timers, (sessionId, type) => this.handle(sessionId, { type }));
   }
 
-  /** Puts the event on the session queue. Resolves when the turn ended or was dropped. */
+  /**
+   * Puts the event on the session queue. Resolves when the turn ended or was dropped.
+   * A turn the user caused starts the silence time again (spec 005/R7).
+   */
   handle(sessionId: string, event: HarnessEvent): Promise<void> {
+    if (!isOwnInitiative(event.type)) this.ownTurns.userActive(sessionId);
     return this.queue.push(sessionId, event);
+  }
+
+  /**
+   * The phase timer (spec 005/R7, R13): an own turn at `phaseEndsAt` (ms since
+   * the Unix epoch) that proposes the next phase. Undefined cancels it, for
+   * example in the last phase, which gets no proposal.
+   */
+  trackPhase(sessionId: string, phaseEndsAt: number | undefined): void {
+    this.ownTurns.phaseEndsAt(sessionId, phaseEndsAt);
+  }
+
+  /** Starts the silence time without a turn, for example after an API restart. */
+  userActive(sessionId: string): void {
+    this.ownTurns.userActive(sessionId);
   }
 
   /**
@@ -136,17 +154,21 @@ export class HarnessService {
       if (!phase) throw new Error(`Unknown phase ${turn.phase.key}`);
 
       const trigger = effectiveTrigger(event.type, turn);
-      // No own turn while the user records (spec 006/R5). The board change is
+      // No own turn while the user records (spec 006/R5). The trigger is
       // tried again later; a turn that answers the user still runs.
       if (isOwnInitiative(trigger) && this.isRecording(sessionId)) {
-        if (trigger === 'board-change') this.ownTurns.boardChanged(sessionId);
+        this.retryOwnTurn(sessionId, trigger);
         return;
       }
-      const previous = this.seenBoard(sessionId, turn.phase.id);
-      // An own turn with nothing new on the board, for example after a move only, makes no call.
-      if (trigger === 'board-change' && boardChanges(turn.board, previous).length === 0) return;
-
       const now = this.clock.now();
+      const previous = this.seenBoard(sessionId, turn.phase.id);
+      // Code decides the proposal (spec 005/R13): any turn after the phase time proposes the next phase.
+      const proposal = phaseProposal(turn, now);
+      // An own turn with nothing new on the board, for example after a move only, makes no call.
+      if (trigger === 'board-change' && !proposal && boardChanges(turn.board, previous).length === 0) return;
+      // The phase timer turn only proposes: nothing to do when no proposal is due.
+      if (trigger === 'phase-timer' && !proposal) return;
+
       const release = dueRequirement({
         now,
         startedAt: turn.startedAt,
@@ -164,14 +186,16 @@ export class HarnessService {
         // A task without expected topics gets no topic line.
         uncoveredTopics:
           turn.task.expectedTopics.length > 0 ? uncoveredTopics(turn.task.expectedTopics, turn.coveredTopics) : undefined,
+        proposedPhase: proposal?.name,
       });
       this.setThinking(sessionId, true);
       const request = buildInterviewerRequest(turn, phase, hint, describeBoard(turn.board, previous));
       const result = await this.interviewer.ask(request, {
         language: turn.language,
         // The agent always answers a user message and asks a first question (spec 005/R7).
-        // On its own it may stay silent, unless it gives a new requirement (spec 005/R11).
-        requireSay: trigger !== 'board-change' || release !== undefined,
+        // After a board change it may stay silent, unless it gives a new requirement
+        // (spec 005/R11) or proposes the next phase.
+        requireSay: trigger !== 'board-change' || release !== undefined || proposal !== undefined,
         signal,
       });
       // Undefined: a newer event arrived during the call, so this answer is dropped (spec 005/R4).
@@ -179,7 +203,7 @@ export class HarnessService {
       // The user started recording during the call: the agent must not speak on its own now (spec 006/R5).
       // A turn that gives a new requirement still runs; the gateway makes no audio during a recording.
       if (isOwnInitiative(trigger) && !release && this.isRecording(sessionId)) {
-        if (trigger === 'board-change') this.ownTurns.boardChanged(sessionId);
+        this.retryOwnTurn(sessionId, trigger);
         return;
       }
       if (result.fallback) this.logger.warn(`Session ${sessionId}: the interviewer failed twice, fallback sent`);
@@ -194,6 +218,12 @@ export class HarnessService {
       if (result.answer.say !== '') {
         const message = await this.sessions.saveAgentMessage(sessionId, turn.phase.id, result.answer.say);
         this.bus.publish(sessionId, { type: 'message:new', payload: message });
+      }
+      // The interviewer may ask for the next phase; code and the user decide (spec 005/R13).
+      const requested = !result.fallback && result.answer.requestPhaseChange ? nextPhaseIfAllowed(turn, now) : undefined;
+      const next = proposal ?? requested;
+      if (next && (await this.sessions.proposePhase(sessionId, next.id))) {
+        this.bus.publish(sessionId, { type: 'phase:proposed', payload: { nextPhase: next } });
       }
       await this.recordNotesAndTopics(sessionId, turn, phase, result.answer);
     } finally {
@@ -223,6 +253,12 @@ export class HarnessService {
     if (covered.length > 0) await this.sessions.addCoveredTopics(sessionId, covered);
   }
 
+  /** An own turn that could not run now, for example during a recording, runs later. */
+  private retryOwnTurn(sessionId: string, trigger: TurnTrigger): void {
+    if (trigger === 'board-change') this.ownTurns.boardChanged(sessionId);
+    else if (trigger === 'silence' || trigger === 'phase-timer') this.ownTurns.retry(sessionId, trigger);
+  }
+
   private async runInterrupt(sessionId: string, task: () => Promise<void>): Promise<void> {
     // A dropped turn leaves the indicator on for the next turn; there is none.
     this.setThinking(sessionId, false);
@@ -243,12 +279,27 @@ export class HarnessService {
 }
 
 /**
- * What the turn must do. A newer event aborts the running turn, so a board
- * change can replace the turn of the first question or of a user message.
+ * The next phase, when a proposal is allowed now: the current phase is not
+ * the last, no proposal waits, and the pause after a decline is over (spec 005/R14).
+ */
+function nextPhaseIfAllowed(turn: TurnData, now: number): PhaseView | undefined {
+  if (!turn.nextPhase || turn.pendingPhaseProposal || now < turn.nextProposalAt) return undefined;
+  return turn.nextPhase;
+}
+
+/** The next phase, when the phase time is up and a proposal is allowed (spec 005/R13). */
+function phaseProposal(turn: TurnData, now: number): PhaseView | undefined {
+  return now >= turn.phaseEndsAt ? nextPhaseIfAllowed(turn, now) : undefined;
+}
+
+/**
+ * What the turn must do. A newer event aborts the running turn, so an own
+ * trigger (board change, silence, phase timer) can replace the turn of the
+ * first question or of a user message.
  * The newer turn then still asks or answers (spec 005/R7).
  */
 function effectiveTrigger(trigger: TurnTrigger, turn: TurnData): TurnTrigger {
-  if (trigger !== 'board-change') return trigger;
+  if (!isOwnInitiative(trigger)) return trigger;
   if (!turn.messages.some((message) => message.role === 'AGENT')) return 'start';
   if (turn.messages.at(-1)?.role === 'USER') return 'user-message';
   return trigger;

@@ -9,6 +9,7 @@ import { FALLBACK_SENTENCES, InterviewerNote } from './interviewer';
 import { InterviewSessions, TurnData } from './interview-sessions';
 
 const start = Date.parse('2026-11-24T10:00:00Z');
+const minuteMs = 60_000;
 
 /** Sessions in memory: one System Design session in progress. */
 class InMemorySessions extends InterviewSessions {
@@ -27,8 +28,13 @@ class InMemorySessions extends InterviewSessions {
     coveredTopics: [],
     board: { nodes: [], edges: [] },
     messages: [],
+    nextPhase: undefined,
+    pendingPhaseProposal: false,
+    nextProposalAt: 0,
+    earlierBoards: [],
   };
   saved: MessageView[] = [];
+  proposals: string[] = [];
   released: RequirementView[] = [];
   observations: ObservationView[] = [];
 
@@ -75,6 +81,13 @@ class InMemorySessions extends InterviewSessions {
   addCoveredTopics(_sessionId: string, topics: string[]): Promise<void> {
     this.turn.coveredTopics = [...new Set([...this.turn.coveredTopics, ...topics])];
     return Promise.resolve();
+  }
+
+  proposePhase(_sessionId: string, nextPhaseId: string): Promise<boolean> {
+    if (this.turn.pendingPhaseProposal) return Promise.resolve(false);
+    this.turn.pendingPhaseProposal = true;
+    this.proposals.push(nextPhaseId);
+    return Promise.resolve(true);
   }
 
   addUserMessage(text: string): void {
@@ -616,5 +629,269 @@ describe('HarnessService', () => {
       expect(events.flatMap((event) => (event.type === 'requirement:new' ? [event.payload.id] : []))).toEqual(['r1']);
       expect(agentTexts()).toEqual(['Nowe wymaganie jest na liście.']);
     });
+  });
+
+  describe('silence (spec 005/R7)', () => {
+    const second = 1000;
+
+    function lastPrompt(): string {
+      return llm.requests.at(-1)?.messages.at(-1)?.content ?? '';
+    }
+
+    it('takes a turn 60 seconds after the last user message, and the agent speaks', async () => {
+      sessions.addUserMessage('Zacznę od bazy.');
+      await harness.handle('s1', { type: 'user-message' });
+      events.length = 0;
+
+      clock.advance(60 * second - 1);
+      await clock.settle();
+      expect(llm.requests).toHaveLength(1);
+
+      llm.reply(interviewerReply('Jak Ci idzie?'));
+      clock.advance(1);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(2);
+      expect(lastPrompt()).toContain('for 60 seconds');
+      expect(agentTexts()).toEqual(['Jak Ci idzie?']);
+    });
+
+    it('counts the 60 seconds again from the next user message or board change', async () => {
+      await harness.handle('s1', { type: 'start' });
+      clock.advance(40 * second);
+      sessions.addUserMessage('Odpowiedź');
+      await harness.handle('s1', { type: 'user-message' });
+      clock.advance(40 * second);
+      sessions.setBoard({ nodes: [{ id: 'n1', type: 'db', position: { x: 0, y: 0 }, data: { text: 'Users' } }], edges: [] });
+      harness.boardChanged('s1');
+      clock.advance(59 * second);
+      await clock.settle();
+      // The start, the message and the board change turn: no silence turn yet.
+      expect(llm.requests).toHaveLength(3);
+
+      clock.advance(1 * second);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(4);
+      expect(lastPrompt()).toContain('for 60 seconds');
+    });
+
+    it('takes no silence turn while the user records, and tries again later', async () => {
+      await harness.handle('s1', { type: 'start' });
+      harness.setRecording('s1', true);
+      clock.advance(60 * second);
+      await clock.settle();
+      expect(llm.requests).toHaveLength(1);
+
+      harness.setRecording('s1', false);
+      clock.advance(60 * second);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(2);
+      expect(lastPrompt()).toContain('for 60 seconds');
+    });
+
+    it('takes one silence turn per quiet time, not one every minute', async () => {
+      await harness.handle('s1', { type: 'start' });
+      clock.advance(5 * minuteMs);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(2);
+    });
+  });
+
+  describe('phase changes (spec 005/R13, R14)', () => {
+    const phaseEndsAt = start + 15 * minuteMs;
+    const nextPhase = { id: 'p2', key: 'ui', name: 'Projekt interfejsu' };
+
+    /**
+     * A Product Decomposition session in its first phase, 30 seconds before
+     * the phase ends, after a user message. Silence comes only after the phase end.
+     */
+    async function inFirstPhase(): Promise<void> {
+      clock.advance(phaseEndsAt - 30_000 - clock.now());
+      sessions.turn.phase = { id: 'p1', key: 'product_sense' };
+      sessions.turn.phaseEndsAt = phaseEndsAt;
+      sessions.turn.deadlineAt = start + 45 * minuteMs;
+      sessions.turn.nextPhase = nextPhase;
+      await harness.handle('s1', { type: 'start' });
+      sessions.addUserMessage('Użytkownicy to studenci.');
+      await harness.handle('s1', { type: 'user-message' });
+      events.length = 0;
+    }
+
+    function proposedPhases(): unknown[] {
+      return events.flatMap((event) => (event.type === 'phase:proposed' ? [event.payload] : []));
+    }
+
+    it('proposes the next phase when the phase timer passes: the agent says so, then phase:proposed', async () => {
+      await inFirstPhase();
+      harness.trackPhase('s1', phaseEndsAt);
+      llm.reply(interviewerReply('Czas tej fazy minął. Proponuję przejść dalej.'));
+
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('propose moving to the next phase, Projekt interfejsu');
+      expect(events.map((event) => event.type)).toEqual(['agent:thinking', 'message:new', 'phase:proposed', 'agent:thinking']);
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+      expect(sessions.proposals).toEqual(['p2']);
+    });
+
+    it('proposes the next phase when the interviewer sets requestPhaseChange', async () => {
+      await inFirstPhase();
+      sessions.addUserMessage('Mam już metryki.');
+      llm.reply(interviewerReply('Dobrze, możemy iść dalej.', { requestPhaseChange: true }));
+
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
+    it('makes no proposal in the last phase, for the timer or for requestPhaseChange', async () => {
+      sessions.turn.phaseEndsAt = start + 10 * minuteMs;
+      await harness.handle('s1', { type: 'start' });
+      harness.trackPhase('s1', start + 10 * minuteMs);
+      sessions.addUserMessage('Skończyłem.');
+      llm.reply(interviewerReply('Dobrze.', { requestPhaseChange: true }));
+      await harness.handle('s1', { type: 'user-message' });
+      const calls = llm.requests.length;
+
+      clock.advance(1 * minuteMs);
+      await clock.settle();
+      clock.advance(9 * minuteMs);
+      await clock.settle();
+
+      expect(proposedPhases()).toEqual([]);
+      // Only the silence turn after the message; the phase timer makes no call in the last phase.
+      expect(llm.requests.length).toBe(calls + 1);
+    });
+
+    it('makes no second proposal while one waits for the user', async () => {
+      await inFirstPhase();
+      sessions.turn.pendingPhaseProposal = true;
+      harness.trackPhase('s1', phaseEndsAt);
+      const calls = llm.requests.length;
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+      sessions.addUserMessage('Jeszcze chwilę.');
+      llm.reply(interviewerReply('Jasne.', { requestPhaseChange: true }));
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(proposedPhases()).toEqual([]);
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).not.toContain('propose moving');
+      // The timer made no call; the user message did.
+      expect(llm.requests.length).toBe(calls + 1);
+    });
+
+    it('makes no proposal before nextProposalAt, the time after a decline', async () => {
+      await inFirstPhase();
+      sessions.turn.nextProposalAt = clock.now() + 3 * minuteMs;
+      sessions.addUserMessage('Gotowe.');
+      llm.reply(interviewerReply('Ok.', { requestPhaseChange: true }));
+      await harness.handle('s1', { type: 'user-message' });
+      expect(proposedPhases()).toEqual([]);
+
+      clock.advance(3 * minuteMs);
+      sessions.addUserMessage('Teraz naprawdę gotowe.');
+      llm.reply(interviewerReply('Ok.', { requestPhaseChange: true }));
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
+    it('proposes in a user message turn when the phase time is up, also after the timer turn was dropped', async () => {
+      await inFirstPhase();
+      clock.advance(phaseEndsAt - clock.now());
+      sessions.addUserMessage('Co dalej?');
+      llm.reply(interviewerReply('Czas minął, przejdźmy dalej.'));
+
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
+    it('proposes after the phase time even when the interviewer fails twice', async () => {
+      await inFirstPhase();
+      harness.trackPhase('s1', phaseEndsAt);
+      llm.reply('not json', 'still not json');
+
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+
+      expect(agentTexts()).toEqual([FALLBACK_SENTENCES.PL]);
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
+    it('waits with the phase timer turn while the user records', async () => {
+      await inFirstPhase();
+      harness.trackPhase('s1', phaseEndsAt);
+      harness.setRecording('s1', true);
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+      expect(proposedPhases()).toEqual([]);
+
+      harness.setRecording('s1', false);
+      clock.advance(20_000);
+      await clock.settle();
+
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
+    it('still answers the user when a phase timer turn replaces the turn of a user message', async () => {
+      await inFirstPhase();
+      sessions.turn.nextPhase = undefined;
+      harness.trackPhase('s1', phaseEndsAt);
+      const slow = deferred<string>();
+      llm.reply(slow.promise, interviewerReply('Odpowiedź na wiadomość'));
+      sessions.addUserMessage('Pytanie tuż przed końcem fazy');
+      const userTurn = harness.handle('s1', { type: 'user-message' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      clock.advance(phaseEndsAt - clock.now());
+      slow.resolve(interviewerReply('Dropped'));
+      await clock.settle();
+      await userTurn;
+
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('last user message');
+      expect(agentTexts()).toEqual(['Odpowiedź na wiadomość']);
+    });
+
+    it('cancels the phase timer when it is tracked again without a time', async () => {
+      await inFirstPhase();
+      harness.trackPhase('s1', phaseEndsAt);
+      harness.trackPhase('s1', undefined);
+
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+
+      expect(proposedPhases()).toEqual([]);
+    });
+
+    it('starts a new phase with a turn that introduces it and asks its first question', async () => {
+      await inFirstPhase();
+      llm.reply(interviewerReply('Teraz ekrany. Od którego zaczniesz?'));
+
+      await harness.handle('s1', { type: 'phase-start' });
+
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('A new phase starts now');
+      expect(agentTexts()).toEqual(['Teraz ekrany. Od którego zaczniesz?']);
+    });
+  });
+
+  it('puts the boards of earlier phases into the context, as text (spec 005/R8)', async () => {
+    sessions.turn.phase = { id: 'p2', key: 'ui' };
+    sessions.turn.earlierBoards = [
+      {
+        phaseName: 'Product sense',
+        board: { nodes: [{ id: 'n1', type: 'user', position: { x: 0, y: 0 }, data: { text: 'Student' } }], edges: [] },
+      },
+    ];
+
+    await harness.handle('s1', { type: 'start' });
+
+    const prompt = llm.requests[0]?.messages.at(-1)?.content ?? '';
+    expect(prompt).toContain('Boards of earlier phases:\nPhase Product sense:\nBoard (1 elements, 0 connections):');
+    expect(prompt).toContain('- user: "Student"');
   });
 });

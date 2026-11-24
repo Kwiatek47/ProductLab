@@ -25,6 +25,10 @@ const turn: TurnData = {
     { role: 'AGENT', text: 'What are the main components?' },
     { role: 'USER', text: 'A gateway and a message service.' },
   ],
+  nextPhase: undefined,
+  pendingPhaseProposal: false,
+  nextProposalAt: 0,
+  earlierBoards: [],
 };
 
 function allText(request: ReturnType<typeof buildInterviewerRequest>): string {
