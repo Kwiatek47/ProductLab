@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -55,6 +55,8 @@ Login cookie (spec 001/R4):
 Bodies:
 - `POST /api/auth/register` takes `{ email, password, displayName }`. Email is a valid email, stored in lower case. Password has 8 to 72 characters. Display name has 1 to 40 characters and is not only spaces.
 - `POST /api/auth/login` takes `{ email, password }`.
+- `PUT /api/users/me` takes `{ displayName, defaultLanguage }` (spec 001/R8). Both fields are required. Display name has the register rules. `defaultLanguage` is `PL` or `EN`; another value gives 400 with the message `must be PL or EN`. The response 200 is the user, as in `GET /api/auth/me`.
+- `DELETE /api/users/me` (spec 001/R9, R12) deletes the user and, in cascade, all their sessions and everything below them. Then it stops their live sessions, deletes their Redis entries and ends all their login sessions, which closes their WebSocket connections (`disconnect` with `io server disconnect`). The response 204 clears the cookie with `Max-Age=0`. The only user with the role `ADMIN` gets 409 with message `The only admin cannot delete the account`, and nothing is deleted.
 - Register (201), login (200) and `GET /api/auth/me` (200) return the user: `{ id, email, displayName, role, defaultLanguage }`. `role` is `USER` or `ADMIN`, `defaultLanguage` is `PL` or `EN`.
 - Login with a wrong email or a wrong password returns the same 401: message `Wrong email or password`.
 - A protected endpoint without a valid login session returns 401 with message `Login required`.
@@ -68,7 +70,7 @@ Bodies:
 | Method | Path | What it does | Codes |
 |---|---|---|---|
 | GET | `/api/modes` | Modes with phases and levels, for the session form. No login needed. | 200 |
-| GET | `/api/tasks/available` | Active tasks for the logged-in user, filters `mode`, `level`, `status` (`NEW`, `TRIED`, `SOLVED`). Each item: id, title, text, modes, level, own status, best score. No hidden notes. | 200, 401 |
+| GET | `/api/tasks/available` | Active tasks for the logged-in user, filters `mode`, `level`, `status` (`NEW`, `TRIED`, `SOLVED`). Each item: id, number, title, text, modes, level, own status, best score. No hidden notes. | 200, 400, 401 |
 | GET | `/api/tasks` | Task list, filters `mode`, `level`, `archived` | 200, 401, 403 |
 | POST | `/api/tasks` | Create a task | 201, 400, 401, 403 |
 | PUT | `/api/tasks/:id` | Update a task | 200, 400, 401, 403, 404 |
@@ -91,6 +93,12 @@ Bodies:
 }
 ```
 
+`GET /api/tasks/available` (spec 002/R5):
+- Query: `mode` (a mode key), `level`, `status` (`NEW`, `TRIED` or `SOLVED`), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). All optional. An unknown value or field gives 400 with one `details` entry per bad field.
+- Response 200: `{ items, total, page, limit }`, ordered by task number. Item: `{ id, number, title, text, modes, level, status, bestScore }`.
+- `status` is the user's own status: `NEW` (no session on the task), `TRIED` (sessions, none `COMPLETED`), `SOLVED` (at least one `COMPLETED`). `bestScore` is the highest overall score of the user's sessions on the task, or null. Until evaluations exist (T12) it is always null.
+- Archived tasks are not listed. Hidden notes are never in the response.
+
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
 
 Admin task catalog (spec 002/R3, R6, R7):
@@ -108,7 +116,7 @@ Admin task catalog (spec 002/R3, R6, R7):
 | Method | Path | What it does | Codes |
 |---|---|---|---|
 | POST | `/api/sessions` | Create a session: mode, level, language, live notes on or off, optional `taskId`. Without `taskId` the system picks a random task. | 201, 400 task does not support the mode, 401, 404 task not found or archived, 409 active session exists |
-| GET | `/api/sessions` | Own session history, filter `status` | 200, 401 |
+| GET | `/api/sessions` | Own session history, filter `status` | 200, 400, 401 |
 | GET | `/api/sessions/:id` | Details: task, phases, boards, conversation, requirements, live notes | 200, 401, 404 |
 | DELETE | `/api/sessions/:id` | Delete a session from the history | 204, 401, 404, 409 session in progress |
 | GET | `/api/sessions/:id/evaluation` | Session result | 200, 401, 404 no result |
@@ -118,10 +126,15 @@ Admin task catalog (spec 002/R3, R6, R7):
 A session of another user returns 404, not 403. Nobody can check whether a session id exists.
 
 `POST /api/sessions` (spec 003):
-- Body: `{ mode, level, language?, liveNotes?, taskId? }`. `mode` is a mode key from `GET /api/modes`, `level` is `JUNIOR`, `MID` or `SENIOR`, `language` is `PL` or `EN` (default: the user's `defaultLanguage`), `liveNotes` is a boolean (default `true`). `taskId` comes with T09; until then it is an unknown field (400).
+- Body: `{ mode, level, language?, liveNotes?, taskId? }`. `mode` is a mode key from `GET /api/modes`, `level` is `JUNIOR`, `MID` or `SENIOR`, `language` is `PL` or `EN` (default: the user's `defaultLanguage`), `liveNotes` is a boolean (default `true`). `taskId` is the id (a UUID) of a task from `GET /api/tasks/available`.
+- With `taskId` (spec 003/R2): the task must be active (else 404 `Task not found`) and support the mode (else 400 `The task does not support this mode`). The session level is the task level; the `level` in the body is still required but not used. A `taskId` that is not a UUID gives 400 with a `details` entry.
 - Response 201, the session summary: `{ id, status, mode, level, language, liveNotes, definitionVersion, createdAt, task: { id, number, title, text }, phases: [{ id, order, key, name, timeLimitSeconds, status }], totalSeconds }`. The task never has hidden notes. Phase `status` is `PENDING`, `ACTIVE` or `DONE`.
-- 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`.
+- 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`. This check comes before the task check.
 - 404 with message `no task` when no active task matches the mode and level.
+
+`GET /api/sessions` (spec 008/R1; the home page uses `?status=CREATED,IN_PROGRESS` for the active session banner, spec 003/R5):
+- Query: `status` (optional, comma-separated list of session statuses), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
+- Response 200: `{ items, total, page, limit }`, newest first. Item: `{ id, status, mode, level, language, createdAt, task: { id, number, title }, overallScore }`. `overallScore` is null until evaluations exist (T12).
 
 `DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
 

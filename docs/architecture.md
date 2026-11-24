@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, the first admin from `ADMIN_EMAIL` in the seed, a roles guard and the admin task catalog (`/api/tasks`), session create and delete, and the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis). There is no board, clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, the admin panel with the task catalog (`/admin`, only for admins), and the session screen with the brief and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check, profile edit, account delete), the mode definitions and task seed, the first admin from `ADMIN_EMAIL` in the seed, the available task list with own status, a roles guard and the admin task catalog (`/api/tasks`), session create (random or chosen task), list and delete, and the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis). There is no board, clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with the profile dialog, the active session banner and the tabs "Zadania" (task list, filters, task dialog) and "Szybki start", the admin panel with the task catalog (`/admin`, only for admins), and the session screen with the brief and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -52,6 +52,7 @@ docs/         product, architecture, API, specs, plans
 | Realtime gateway | Entry | One Socket.IO connection per live session. Converts voice to text and agent text to voice through the voice client. |
 | Guards and pipes | Entry | Authentication, ownership and role checks, input validation, one error format. Used by REST and WebSocket. |
 | Auth and users | Domain | Register, login, logout, profile, account delete, roles. |
+| Account | Domain | `/api/users/me`: profile edit, and account delete across Auth and users, Sessions and Harness. Its own module because Auth imports Users. |
 | Catalog | Domain | Mode and phase definitions from code. Tasks from the database. Random task choice. |
 | Sessions | Domain | Session creation, status, ownership, history, delete. Reads and writes everything a session produces, including live state. |
 | Harness | Domain | Runs the live interview. See "Agent harness". |
@@ -72,6 +73,7 @@ docs/         product, architecture, API, specs, plans
 | Realtime gateway | Voice client | Recording to text, agent answer to audio |
 | Realtime gateway | Harness | Every event goes to the session queue |
 | Sessions | Catalog | Random task and phase list when a session is created |
+| Account | Auth and users, Sessions, Harness | Account delete: rows, login sessions, live state, running turns |
 | Harness | Catalog, Sessions, LLM client | Phase definition, state read and write, agent turn |
 | Harness | Evaluation | Start the evaluation after the session ends |
 | Evaluation | Sessions, Catalog, LLM client | Session data, criteria, evaluation call |
@@ -147,7 +149,7 @@ Transitions: `CREATED` to `IN_PROGRESS` to `EVALUATING` to `COMPLETED`. `EVALUAT
 ## Redis
 
 Redis has 4 roles:
-- Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again.
+- Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again. A set per user (`user-login-sessions:<userId>`) lists the ids of their login sessions, so account delete can end all of them. A login adds its id and drops ids that already expired; each authenticated request adds its id again.
 - Login rate limit: one sorted set of attempt times per client IP (`login-attempts:<ip>`), kept for 60 seconds. A Lua script checks and records an attempt in one step.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes.
 - Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing.

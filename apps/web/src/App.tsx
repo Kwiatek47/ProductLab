@@ -67,6 +67,8 @@ export function App() {
                   await api.logout().catch(() => undefined);
                   setAuth({ status: 'anonymous' });
                 }}
+                onUserChange={(changed) => setAuth({ status: 'user', user: changed })}
+                onAccountDeleted={() => setAuth({ status: 'anonymous' })}
               />
             ),
           )}

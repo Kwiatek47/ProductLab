@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { Roles, RolesGuard } from '../common/roles.guard';
 import { CreateTaskDto, ListTasksQuery, UpdateTaskDto } from './tasks-admin.dto';
-import { TasksAdminService, type AdminTaskView, type Page } from './tasks-admin.service';
+import type { Page } from '../common/pagination';
+import { TasksAdminService, type AdminTaskView } from './tasks-admin.service';
 
 /**
  * Admin task catalog. Contract: docs/api.md, "Catalog". Spec 002/R3, R6, R7.

@@ -10,11 +10,17 @@ import { createTestApp } from './test-app';
 import { registerUser, TestUser } from './users';
 
 /**
+ * Every task title of this suite holds this token, so `afterAll` deletes them
+ * again. Other suites read the first 100 active tasks (available-tasks.e2e-spec.ts).
+ */
+const suiteToken = `t10-${randomUUID().slice(0, 8)}`;
+
+/**
  * Test tasks use the level SENIOR. Other suites run at the same time and
  * draw JUNIOR tasks with exact expectations (sessions.e2e-spec.ts).
  */
 const validTask = {
-  title: 'Kolejka zamówień w sklepie',
+  title: `Kolejka zamówień w sklepie ${suiteToken}`,
   text: 'Zaprojektuj system, który przyjmuje zamówienia w sklepie internetowym w czasie wyprzedaży.',
   modes: ['SYSTEM_DESIGN'],
   level: 'SENIOR',
@@ -46,6 +52,9 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
   });
 
   afterAll(async () => {
+    const ours = { title: { contains: suiteToken } };
+    await prisma.session.deleteMany({ where: { task: ours } });
+    await prisma.task.deleteMany({ where: ours });
     await app.close();
   });
 
@@ -141,9 +150,9 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
      */
     async function twoTasks(): Promise<{ token: string; a: string; b: string }> {
       const token = randomUUID().slice(0, 8);
-      const a = await createdTaskId({ title: `Zadanie A ${token}` });
+      const a = await createdTaskId({ title: `Zadanie A ${token} ${suiteToken}` });
       const { id: b } = await prisma.task.create({
-        data: { ...validTask, title: `Zadanie B ${token.toUpperCase()}`, level: 'MID', archived: true },
+        data: { ...validTask, title: `Zadanie B ${token.toUpperCase()} ${suiteToken}`, level: 'MID', archived: true },
       });
       return { token, a, b };
     }
@@ -167,7 +176,7 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
         id: b,
         number: anyNumber,
         ...validTask,
-        title: `Zadanie B ${token.toUpperCase()}`,
+        title: `Zadanie B ${token.toUpperCase()} ${suiteToken}`,
         level: 'MID',
         archived: true,
         createdAt: anyString,
@@ -206,7 +215,7 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
     it('edits a task (200) and returns the changed task', async () => {
       const id = await createdTaskId();
       const change = {
-        title: 'Kolejka zamówień po zmianie',
+        title: `Kolejka zamówień po zmianie ${suiteToken}`,
         modes: ['SYSTEM_DESIGN'],
         expectedTopics: ['queue', 'idempotency', 'backpressure'],
         plannedRequirements: [...validTask.plannedRequirements, 'Klient chce anulować zamówienie w ciągu 5 minut.'],
@@ -236,13 +245,20 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
 
   describe('DELETE /api/tasks/:id and restore', () => {
     /**
-     * A user who COMPLETED every other active SENIOR task. The draw prefers
-     * unsolved tasks (spec 003/R3), so it picks `taskId` whenever that task can be drawn.
+     * Gives `player` a COMPLETED session on every active SENIOR task except `taskId`
+     * that the player has not solved yet. The draw prefers unsolved tasks (spec 003/R3),
+     * so it picks `taskId` whenever that task can be drawn. Called before each draw,
+     * because other suites create SENIOR tasks at the same time.
      */
-    async function userWhoSolvedAllBut(taskId: string): Promise<TestUser> {
-      const player = await registerUser(app);
+    async function solveAllBut(player: TestUser, taskId: string): Promise<void> {
       const others = await prisma.task.findMany({
-        where: { archived: false, level: 'SENIOR', modes: { has: 'SYSTEM_DESIGN' }, id: { not: taskId } },
+        where: {
+          archived: false,
+          level: 'SENIOR',
+          modes: { has: 'SYSTEM_DESIGN' },
+          id: { not: taskId },
+          sessions: { none: { userId: player.id, status: 'COMPLETED' } },
+        },
       });
       for (const task of others) {
         await prisma.session.create({
@@ -258,11 +274,11 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
           },
         });
       }
-      return player;
     }
 
     /** Creates a session for `player`, deletes it again and returns the drawn task id. */
-    async function drawnTaskId(player: TestUser): Promise<string> {
+    async function drawnTaskId(player: TestUser, taskId: string): Promise<string> {
+      await solveAllBut(player, taskId);
       const response = await request(app.getHttpServer())
         .post('/api/sessions')
         .set('Cookie', player.cookie)
@@ -273,10 +289,19 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
       return session.task.id;
     }
 
-    it('archives the task (204) so it is never drawn, keeps its old sessions, and PUT archived false brings it back', async () => {
+    /** Ids of the player's NEW SENIOR tasks in GET /api/tasks/available (the user task list, spec 002/R5). */
+    async function availableIds(player: TestUser): Promise<string[]> {
+      const response = await request(app.getHttpServer())
+        .get('/api/tasks/available?level=SENIOR&status=NEW&limit=100')
+        .set('Cookie', player.cookie)
+        .expect(200);
+      return (response.body as { items: { id: string }[] }).items.map((item) => item.id);
+    }
+
+    it('archives the task (204) so it is not listed for users and never drawn, keeps its old sessions, and PUT archived false brings it back', async () => {
       await seedTasks(prisma);
       const id = await createdTaskId();
-      const player = await userWhoSolvedAllBut(id);
+      const player = await registerUser(app);
       const oldSession = await prisma.session.create({
         data: {
           userId: user.id,
@@ -289,20 +314,23 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
           status: 'ABANDONED',
         },
       });
-      expect(await drawnTaskId(player)).toBe(id);
+      expect(await drawnTaskId(player, id)).toBe(id);
+      expect(await availableIds(player)).toContain(id);
 
       await request(app.getHttpServer()).delete(`/api/tasks/${id}`).set('Cookie', admin.cookie).expect(204);
 
       expect(await prisma.task.findUniqueOrThrow({ where: { id } })).toMatchObject({ archived: true });
       expect(await prisma.session.findUniqueOrThrow({ where: { id: oldSession.id } })).toMatchObject({ taskId: id });
+      expect(await availableIds(player)).not.toContain(id);
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        expect(await drawnTaskId(player)).not.toBe(id);
+        expect(await drawnTaskId(player, id)).not.toBe(id);
       }
 
       const restored = await updateTask(id, { archived: false }).expect(200);
 
       expect(restored.body).toMatchObject({ id, archived: false, sessionCount: 1 });
-      expect(await drawnTaskId(player)).toBe(id);
+      expect(await availableIds(player)).toContain(id);
+      expect(await drawnTaskId(player, id)).toBe(id);
     });
 
     it('returns 404 for an unknown task id', async () => {

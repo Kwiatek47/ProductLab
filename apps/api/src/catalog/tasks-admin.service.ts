@@ -1,15 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Level, Prisma, Task } from '../generated/prisma/client';
+import type { Page } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateTaskDto, ListTasksQuery, UpdateTaskDto } from './tasks-admin.dto';
-
-/** A page of a list (docs/api.md, "Common rules"). */
-export interface Page<T> {
-  items: T[];
-  total: number;
-  page: number;
-  limit: number;
-}
 
 const DEFAULT_LIMIT = 20;
 
