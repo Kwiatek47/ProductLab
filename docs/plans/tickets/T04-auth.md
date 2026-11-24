@@ -2,7 +2,7 @@
 id: T04
 title: Account - register, log in, log out
 type: AFK
-status: in-review
+status: done
 iteration: 1
 wave: 1
 group: W1-A
