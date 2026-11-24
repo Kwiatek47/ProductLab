@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -46,6 +46,15 @@ Response 200: `{ "status": "ok", "database": "up", "redis": "up" }`. Response 50
 | PUT | `/api/users/:id/role` | Change the role of another user: `role` (`USER` or `ADMIN`) | 200, 400, 401, 403, 404, 409 own role |
 
 `/api/users` and `/api/users/:id/role` need the `ADMIN` role. An admin cannot change their own role, so the app always keeps at least one admin.
+
+Admin users (spec 002/R8):
+- A logged-in user without the `ADMIN` role gets 403 with message `Role ADMIN required`. The role check runs before the body is validated and before the user is looked up.
+- Admin user item: `{ id, email, displayName, role, createdAt, sessionCount }`. It has no session content: an admin does not see other users' sessions.
+- `GET /api/users` query: `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). Response: `{ items, total, page, limit }`, oldest user first. Another query parameter gives 400 with one `details` entry per bad field.
+- `PUT /api/users/:id/role` body: `{ role }`, `USER` or `ADMIN`; another value gives 400 with the message `must be USER or ADMIN`. Response 200: the admin user item. Setting the role the user already has is allowed and gives 200.
+- The admin's own id gives 409 with message `An admin cannot change their own role` for any valid body. An unknown id gives 404 with message `User not found`.
+- The change locks the target user, the admin and all admins in the same order as `DELETE /api/users/me`, and reads the admin's role again under the lock. Two admins who take the role from each other at the same time: one gets 200, the other 403. So the app always keeps at least one admin.
+- A role change works from the next request of that user. The login session stays.
 
 Login cookie (spec 001/R4):
 - Name `productlab_session`. The value is only the login session id. Flags: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age=604800` (7 days).

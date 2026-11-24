@@ -240,6 +240,16 @@ export interface AdminTaskQuery {
   limit?: number;
 }
 
+/** Item of GET /api/users and answer of PUT /api/users/:id/role (spec 002/R8). */
+export interface AdminUser {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  createdAt: string;
+  sessionCount: number;
+}
+
 /** "?search=a&archived=false" with the given values in a fixed order; empty values are left out. */
 function adminTaskQuery(query: AdminTaskQuery): string {
   const params = new URLSearchParams();
@@ -273,6 +283,9 @@ export const api = {
   updateTask: (id: string, input: Partial<TaskInput> & { archived?: boolean }) =>
     request<AdminTask>('PUT', taskPath(id), input),
   archiveTask: (id: string) => request<void>('DELETE', taskPath(id)),
+  adminUsers: (page: number, limit: number) => request<Page<AdminUser>>('GET', `/api/users?page=${page}&limit=${limit}`),
+  changeRole: (id: string, role: Role) =>
+    request<AdminUser>('PUT', `/api/users/${encodeURIComponent(id)}/role`, { role }),
 };
 
 /** The largest page the API allows. */
