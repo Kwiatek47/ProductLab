@@ -4,10 +4,12 @@ import { FieldError } from './http-exception.filter';
 /**
  * Validates every REST body with the class-validator rules of its DTO.
  * Fields that are not in the DTO are rejected. The 400 answer has one
- * `details` entry per bad field.
+ * `details` entry per bad field. With `transform`, the handler gets the
+ * DTO instance, so query strings become numbers or lists (see `@Type`).
  */
-export function createValidationPipe(): ValidationPipe {
+export function createValidationPipe(options: { transform?: boolean } = {}): ValidationPipe {
   return new ValidationPipe({
+    transform: options.transform ?? false,
     whitelist: true,
     forbidNonWhitelisted: true,
     exceptionFactory: (errors) =>

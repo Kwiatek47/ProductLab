@@ -86,6 +86,12 @@ export interface LoginInput {
   password: string;
 }
 
+/** Body of PUT /api/users/me (spec 001/R8). */
+export interface ProfileInput {
+  displayName: string;
+  defaultLanguage: Language;
+}
+
 export type Level = 'JUNIOR' | 'MID' | 'SENIOR';
 
 /** Response of GET /api/modes (spec 002/R2). */
@@ -105,6 +111,42 @@ export interface CreateSessionInput {
   level: Level;
   language?: Language;
   liveNotes?: boolean;
+  /** A task picked from the list (spec 003/R2). Without it the API draws a task. */
+  taskId?: string;
+}
+
+/** A paginated list (docs/api.md, "Common rules"). */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export type OwnTaskStatus = 'NEW' | 'TRIED' | 'SOLVED';
+
+/** An item of GET /api/tasks/available (spec 002/R5). */
+export interface AvailableTask {
+  id: string;
+  number: number;
+  title: string;
+  text: string;
+  modes: string[];
+  level: Level;
+  status: OwnTaskStatus;
+  bestScore: number | null;
+}
+
+/** An item of GET /api/sessions (spec 008/R1). */
+export interface SessionListItem {
+  id: string;
+  status: SessionStatus;
+  mode: string;
+  level: Level;
+  language: Language;
+  createdAt: string;
+  task: { id: string; number: number; title: string };
+  overallScore: number | null;
 }
 
 export type SessionStatus = 'CREATED' | 'IN_PROGRESS' | 'EVALUATING' | 'COMPLETED' | 'EVALUATION_FAILED' | 'ABANDONED';
@@ -175,7 +217,26 @@ export const api = {
   register: (input: RegisterInput) => request<User>('POST', '/api/auth/register', input),
   login: (input: LoginInput) => request<User>('POST', '/api/auth/login', input),
   logout: () => request<void>('POST', '/api/auth/logout'),
+  updateProfile: (input: ProfileInput) => request<User>('PUT', '/api/users/me', input),
+  deleteAccount: () => request<void>('DELETE', '/api/users/me'),
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
   deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+  availableTasks: (page: number) =>
+    request<Page<AvailableTask>>('GET', `/api/tasks/available?page=${page}&limit=${AVAILABLE_TASKS_PAGE_SIZE}`),
+  /** The user's CREATED or IN_PROGRESS session, if any (spec 003/R5): at most one exists. */
+  activeSessions: () => request<Page<SessionListItem>>('GET', '/api/sessions?status=CREATED,IN_PROGRESS&limit=1'),
 };
+
+/** The largest page the API allows. */
+export const AVAILABLE_TASKS_PAGE_SIZE = 100;
+
+/** Every available task: the home page filters, searches and draws on the whole list. */
+export async function allAvailableTasks(): Promise<AvailableTask[]> {
+  const tasks: AvailableTask[] = [];
+  for (let page = 1; ; page += 1) {
+    const response = await api.availableTasks(page);
+    tasks.push(...response.items);
+    if (response.items.length === 0 || tasks.length >= response.total) return tasks;
+  }
+}

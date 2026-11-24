@@ -51,8 +51,10 @@ export class SessionsService {
       if (active) {
         throw new ConflictException({ message: 'An active session exists', activeSessionId: active.id });
       }
-      // The draw runs on the transaction connection: a second pool connection could deadlock under load.
-      const task = await this.catalog.drawTask(user.id, mode.key, dto.level, tx);
+      // The task reads run on the transaction connection: a second pool connection could deadlock under load.
+      const task = dto.taskId
+        ? await this.catalog.chosenTask(dto.taskId, mode.key, tx)
+        : await this.catalog.drawTask(user.id, mode.key, dto.level, tx);
       if (!task) throw new NotFoundException('no task');
       return tx.session.create({
         data: {
@@ -83,6 +85,11 @@ export class SessionsService {
     if (count > 0) return;
     await this.assertOwner(userId, sessionId);
     throw new ConflictException('Only a CREATED session can be deleted');
+  }
+
+  /** Deletes the live state of sessions that no longer exist, for example after an account delete (spec 001/R9). */
+  async forgetLiveStates(sessionIds: string[]): Promise<void> {
+    await Promise.all(sessionIds.map((sessionId) => this.liveStates.delete(sessionId)));
   }
 
   /** Throws 404 when the session does not exist or belongs to another user. */
@@ -215,6 +222,11 @@ export class SessionsService {
       deadlineAt: session.deadlineAt.getTime(),
     };
     await this.liveStates.save(rebuilt);
+    // An account delete may have removed the session after it was read (spec 001/R9): never leave its state behind.
+    if (!(await this.prisma.session.findUnique({ where: { id: session.id }, select: { id: true } }))) {
+      await this.liveStates.delete(session.id);
+      throw new NotFoundException('Session not found');
+    }
     return rebuilt;
   }
 

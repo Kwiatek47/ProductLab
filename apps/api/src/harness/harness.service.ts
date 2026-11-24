@@ -68,6 +68,15 @@ export class HarnessService {
     this.ownTurns.boardChanged(sessionId);
   }
 
+  /**
+   * Stops the live interview of a session that no longer exists, for example
+   * after an account delete (spec 001/R9): a running call is dropped.
+   */
+  stop(sessionId: string): void {
+    this.queue.cancel(sessionId);
+    this.thinking.delete(sessionId);
+  }
+
   /** True while an interviewer call of the session runs (spec 005/R10). */
   isThinking(sessionId: string): boolean {
     return this.thinking.has(sessionId);
