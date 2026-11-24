@@ -2,7 +2,7 @@
 id: T18
 title: Progress view
 type: AFK
-status: todo
+status: in-progress
 iteration: 2
 wave: 4
 group: W4-A
