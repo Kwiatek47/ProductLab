@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AuthService } from '../auth/auth.service';
 import { Cache } from '../cache/cache';
 import { CacheGroup, userCacheKeys } from '../cache/cache-keys';
@@ -10,6 +10,8 @@ import { UsersService } from '../users/users.service';
 /** Account delete across the modules that hold user data (spec 001/R9, R12). */
 @Injectable()
 export class AccountService {
+  private readonly logger = new Logger(AccountService.name);
+
   constructor(
     private readonly users: UsersService,
     private readonly auth: AuthService,
@@ -34,7 +36,11 @@ export class AccountService {
     await this.sessions.forgetLiveStates(sessionIds);
     await this.auth.endAllLoginSessions(userId);
     // Last: after the login sessions end, no new request can fill an entry again.
-    await this.cache.forget(...userCacheKeys(userId));
-    await this.cache.deleteGroup(CacheGroup.adminTasks);
+    // The account is gone already, so a cache error must not answer 500; the entries expire within 10 minutes.
+    await Promise.all([this.cache.forget(...userCacheKeys(userId)), this.cache.deleteGroup(CacheGroup.adminTasks)]).catch(
+      (error: unknown) => {
+        this.logger.error(`Cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
+      },
+    );
   }
 }

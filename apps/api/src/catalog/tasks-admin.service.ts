@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { Cache } from '../cache/cache';
 import { adminTasksCacheKey, CacheGroup } from '../cache/cache-keys';
 import { Level, Prisma, Task } from '../generated/prisma/client';
@@ -32,13 +32,18 @@ export interface AdminTaskView {
  * entry and the progress entries, which count the active tasks.
  */
 @Injectable()
-export class TasksAdminService {
+export class TasksAdminService implements OnApplicationBootstrap {
   private readonly logger = new Logger(TasksAdminService.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: Cache,
   ) {}
+
+  /** The seed runs before the api starts and may add or change tasks, so the start deletes the task lists too. */
+  async onApplicationBootstrap(): Promise<void> {
+    await this.afterTaskChange();
+  }
 
   list(query: ListTasksQuery): Promise<Page<AdminTaskView>> {
     const page = Number(query.page ?? 1);

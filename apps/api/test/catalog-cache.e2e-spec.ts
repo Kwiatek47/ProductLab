@@ -225,6 +225,24 @@ describe('Catalog cache (real PostgreSQL and Redis)', () => {
       await request(app.getHttpServer()).delete(`/api/sessions/${sessionId}`).set('Cookie', user.cookie).expect(204);
       expect(itemOf(await available(user), task.id)?.status).toBe('NEW');
     });
+
+    it('reads PostgreSQL again after the api starts, because the seed may have changed the tasks', async () => {
+      const user = await register();
+      await available(user);
+      // A task the seed would add before the start: the running app does not know about it.
+      const seeded = await prisma.task.create({ data: { ...validTask, level: 'SENIOR', title: `Seed ${suiteToken}` } });
+
+      const restarted = await createTestApp();
+      try {
+        const response = await request(restarted.getHttpServer())
+          .get('/api/tasks/available?limit=100')
+          .set('Cookie', user.cookie)
+          .expect(200);
+        expect(itemOf(response.body as ListPage, seeded.id)).toBeDefined();
+      } finally {
+        await restarted.close();
+      }
+    });
   });
 
   describe('GET /api/tasks (admin)', () => {

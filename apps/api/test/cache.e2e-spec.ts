@@ -120,8 +120,8 @@ describe('RedisCache (real Redis)', () => {
       );
 
       expect(loaded).toBe('old');
-      expect(await redis.exists(key)).toBe(0);
       expect(await cache.remember(key, () => Promise.resolve('new'), group)).toBe('new');
+      expect(await cache.remember(key, () => Promise.resolve('newer'), group)).toBe('new');
     });
 
     it('deleteGroup of several groups deletes the entries of each', async () => {
@@ -134,7 +134,29 @@ describe('RedisCache (real Redis)', () => {
 
       await cache.deleteGroup(...groups);
 
-      expect(await redis.exists(...entries)).toBe(0);
+      for (const [index, entry] of entries.entries()) {
+        expect(await cache.remember(entry, () => Promise.resolve('new'), groups[index])).toBe('new');
+      }
+    });
+
+    it('counts up a group version that never expires', async () => {
+      const group = newGroup();
+
+      await cache.deleteGroup(group);
+      await cache.deleteGroup(group);
+
+      expect(await redis.get(cacheVersionKey(group))).toBe('2');
+      expect(await redis.ttl(cacheVersionKey(group))).toBe(-1);
+    });
+
+    it('loads again when an entry of a group has no group version, for example from before groups existed', async () => {
+      const group = newGroup();
+      const key = `${group}:a`;
+      keys.push(key, cacheVersionKey(key));
+      await redis.set(key, JSON.stringify({ sessions: 1 }), 'EX', 60);
+
+      expect(await cache.remember(key, () => Promise.resolve({ sessions: 2 }), group)).toEqual({ sessions: 2 });
+      expect(await cache.remember(key, () => Promise.resolve({ sessions: 3 }), group)).toEqual({ sessions: 2 });
     });
   });
 

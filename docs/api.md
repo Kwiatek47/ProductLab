@@ -112,6 +112,7 @@ Catalog cache (spec 002/R9). Every entry lives in Redis for at most 10 minutes:
 - `GET /api/modes`: key `cache:modes:<definitionVersion>`. The modes come from code, so only a new definition version changes them.
 - `GET /api/tasks/available`: one entry per user (`cache:available-tasks:<userId>`) with all active tasks, the own status and the best score. Filters and pages apply to this list. A task create, edit, archive or restore deletes the entries of all users. A new result, a new session, a session delete and an account delete of the user delete that user's entry.
 - `GET /api/tasks` (admin): one entry per query (`cache:admin-tasks:<query fields>`, with `mode`, `level`, `archived`, `search`, `page` and `limit`). A task create, edit, archive or restore, a new session, a session delete, a new result and an account delete delete all these entries, because they change the tasks, `sessionCount` or `averageScore`.
+- The api start deletes the task list entries and the progress entries, because the seed runs before the start and may add tasks.
 
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
 
