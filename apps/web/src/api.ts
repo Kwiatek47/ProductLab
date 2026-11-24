@@ -84,6 +84,12 @@ export interface LoginInput {
   password: string;
 }
 
+/** Body of PUT /api/users/me (spec 001/R8). */
+export interface ProfileInput {
+  displayName: string;
+  defaultLanguage: Language;
+}
+
 export type Level = 'JUNIOR' | 'MID' | 'SENIOR';
 
 /** Response of GET /api/modes (spec 002/R2). */
@@ -209,6 +215,8 @@ export const api = {
   register: (input: RegisterInput) => request<User>('POST', '/api/auth/register', input),
   login: (input: LoginInput) => request<User>('POST', '/api/auth/login', input),
   logout: () => request<void>('POST', '/api/auth/logout'),
+  updateProfile: (input: ProfileInput) => request<User>('PUT', '/api/users/me', input),
+  deleteAccount: () => request<void>('DELETE', '/api/users/me'),
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
   deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),

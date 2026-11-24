@@ -21,6 +21,11 @@ export class SessionQueue<E> {
     private readonly onError: QueueErrorHandler = (error) => console.error(error),
   ) {}
 
+  /** Aborts the signal of the event that runs or waits, without a newer event. */
+  cancel(sessionId: string): void {
+    this.lanes.get(sessionId)?.latest.abort();
+  }
+
   /** Resolves when the event was handled. Never rejects. */
   push(sessionId: string, event: E): Promise<void> {
     const lane = this.lanes.get(sessionId);

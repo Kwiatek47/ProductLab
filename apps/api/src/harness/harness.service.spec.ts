@@ -126,6 +126,23 @@ describe('HarnessService', () => {
     expect(agentTexts()).toEqual([FALLBACK_SENTENCES.PL, 'Back to normal']);
   });
 
+  it('stop drops the answer of a running call and clears the thinking indicator (account delete)', async () => {
+    const slow = deferred<string>();
+    llm.reply(slow.promise);
+    sessions.addUserMessage('First');
+    const turn = harness.handle('s1', { type: 'user-message' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(harness.isThinking('s1')).toBe(true);
+
+    harness.stop('s1');
+    slow.resolve(interviewerReply('Too late'));
+    await turn;
+
+    expect(sessions.saved).toEqual([]);
+    expect(agentTexts()).toEqual([]);
+    expect(harness.isThinking('s1')).toBe(false);
+  });
+
   it('takes no turn when the session is not in progress', async () => {
     sessions.turn.status = 'CREATED';
 

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { App } from './App';
 import { createdState, FakeSessionSocket, jsonResponse, stubFetch, testModes, testUser } from './test-helpers';
@@ -64,6 +64,42 @@ describe('App', () => {
 
     expect(await screen.findByRole('button', { name: 'Wyloguj' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/');
+  });
+
+  it('changes the display name in the profile dialog opened from the initials', async () => {
+    stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, testUser),
+      'GET /api/modes': modes,
+      'PUT /api/users/me': () => jsonResponse(200, { ...testUser, displayName: 'Jan Kowalski' }),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Profil: Anna Nowak' }));
+    const dialog = screen.getByRole('dialog', { name: 'Profil' });
+    fireEvent.change(within(dialog).getByLabelText('Imię i nazwisko'), { target: { value: 'Jan Kowalski' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Zapisz' }));
+
+    expect(await screen.findByRole('button', { name: 'Profil: Jan Kowalski' })).toHaveTextContent('JK');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Witaj, Jan Kowalski!' })).toBeInTheDocument();
+  });
+
+  it('deletes the account after confirmation and ends on the login page', async () => {
+    const fetch = stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, testUser),
+      'GET /api/modes': modes,
+      'DELETE /api/users/me': () => new Response(null, { status: 204 }),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Profil: Anna Nowak' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Usuń konto' }));
+    expect(fetch).not.toHaveBeenCalledWith('/api/users/me', expect.objectContaining({ method: 'DELETE' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tak, usuń konto' }));
+
+    expect(await screen.findByRole('tab', { name: 'Logowanie' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/login');
+    expect(fetch).toHaveBeenCalledWith('/api/users/me', expect.objectContaining({ method: 'DELETE' }));
   });
 
   it('opens the session screen at /sessions/:id and joins that session', async () => {

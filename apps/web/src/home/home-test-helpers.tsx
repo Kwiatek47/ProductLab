@@ -72,7 +72,17 @@ export function renderHome(user: User = testUser) {
   return render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
-        <Route path="/" element={<HomePage user={user} onLogout={() => Promise.resolve()} />} />
+        <Route
+          path="/"
+          element={
+            <HomePage
+              user={user}
+              onLogout={() => Promise.resolve()}
+              onUserChange={() => undefined}
+              onAccountDeleted={() => undefined}
+            />
+          }
+        />
         <Route path="/sessions/:id" element={<SessionRouteProbe />} />
         <Route path="/admin" element={<p>Panel admina strona</p>} />
       </Routes>

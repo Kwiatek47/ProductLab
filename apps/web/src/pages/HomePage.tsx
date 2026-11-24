@@ -5,10 +5,15 @@ import { ActiveSessionBanner } from '../home/ActiveSessionBanner';
 import { QuickStartTab } from '../home/QuickStartTab';
 import { TaskListTab } from '../home/TaskListTab';
 import { initials } from '../initials';
+import { ProfileDialog } from './ProfileDialog';
 
 interface HomePageProps {
   user: User;
   onLogout: () => Promise<void>;
+  /** The profile dialog saved a new display name or language. */
+  onUserChange: (user: User) => void;
+  /** The account is deleted; the app shows the login page. */
+  onAccountDeleted: () => void;
 }
 
 /** Tabs of the home page. T13 adds "Historia", T18 adds "Postępy". */
@@ -19,10 +24,12 @@ const TABS = [
 type TabKey = (typeof TABS)[number]['key'];
 
 /**
- * Artboard "2. Strona główna": header, active session banner and the tabs
- * "Zadania" (spec 002) and "Szybki start" (spec 003).
+ * Artboard "2. Strona główna": header with the profile dialog (spec 001),
+ * active session banner and the tabs "Zadania" (spec 002) and
+ * "Szybki start" (spec 003).
  */
-export function HomePage({ user, onLogout }: HomePageProps) {
+export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: HomePageProps) {
+  const [profileOpen, setProfileOpen] = useState(false);
   const [tab, setTab] = useState<TabKey>('tasks');
   const [modes, setModes] = useState<ModesResponse | null>(null);
   const [modesFailed, setModesFailed] = useState(false);
@@ -51,12 +58,15 @@ export function HomePage({ user, onLogout }: HomePageProps) {
               Panel admina
             </Link>
           )}
-          <span
+          <button
+            type="button"
+            aria-label={`Profil: ${user.displayName}`}
             title={user.displayName}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white"
+            onClick={() => setProfileOpen(true)}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
           >
             {initials(user.displayName)}
-          </span>
+          </button>
           <button
             type="button"
             onClick={() => void onLogout()}
@@ -103,6 +113,17 @@ export function HomePage({ user, onLogout }: HomePageProps) {
           </div>
         ))}
       </main>
+      {profileOpen && (
+        <ProfileDialog
+          user={user}
+          onClose={() => setProfileOpen(false)}
+          onSaved={(saved) => {
+            setProfileOpen(false);
+            onUserChange(saved);
+          }}
+          onDeleted={onAccountDeleted}
+        />
+      )}
     </div>
   );
 }
