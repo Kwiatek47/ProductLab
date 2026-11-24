@@ -33,4 +33,12 @@ describe('interviewHint', () => {
     expect(hint).toContain('The phase time is up');
     expect(hint).not.toContain('minutes left in the phase');
   });
+
+  it('on a board change, asks to react to the change only when it is worth a question', () => {
+    const hint = interviewHint({ ...base, trigger: 'board-change', now: start + minute });
+
+    expect(hint).toContain('changed the board');
+    expect(hint).toContain('empty "say"');
+    expect(hint).toContain('14 minutes left in the phase');
+  });
 });

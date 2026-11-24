@@ -1,23 +1,34 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { findPhase } from '../catalog/definitions';
 import { Clock } from '../common/clock';
+import { Timers } from '../common/timers';
 import { EventBus } from '../events/event-bus';
 import { LlmClient } from '../llm/llm.client';
+import { Board, EMPTY_BOARD } from '../sessions/board';
+import { boardChanges, describeBoard } from './board-translator';
 import { buildInterviewerRequest } from './context-builder';
 import { interviewHint, TurnTrigger } from './interview-plan';
-import { InterviewSessions } from './interview-sessions';
+import { InterviewSessions, TurnData } from './interview-sessions';
 import { Interviewer } from './interviewer';
+import { OwnTurnTriggers } from './own-turn-triggers';
 import { SessionQueue } from './session-queue';
 
-/** An event on the session queue. T06 and T07 add board changes, silence and timers. */
+/** An event on the session queue. T07 adds silence and timers. */
 export interface HarnessEvent {
   type: TurnTrigger;
+}
+
+/** The board the agent saw in its last finished turn, per phase. */
+interface SeenBoard {
+  phaseId: string;
+  board: Board;
 }
 
 /**
  * Runs the live interview (architecture.md, "Agent harness"). Code controls
  * the flow, the interviewer only talks. Reads and writes only through
  * InterviewSessions and publishes only on the event bus (spec 005/R20).
+ * It never writes a board (spec 004/R9).
  */
 @Injectable()
 export class HarnessService {
@@ -29,19 +40,32 @@ export class HarnessService {
   );
   private readonly interviewer: Interviewer;
   private readonly thinking = new Set<string>();
+  private readonly ownTurns: OwnTurnTriggers;
+  /**
+   * In process memory: after an API restart the first turn shows the whole
+   * board as added. One API instance (architecture.md, "Scaling path").
+   */
+  private readonly seenBoards = new Map<string, SeenBoard>();
 
   constructor(
     private readonly sessions: InterviewSessions,
     llm: LlmClient,
     private readonly bus: EventBus,
     private readonly clock: Clock,
+    timers: Timers,
   ) {
     this.interviewer = new Interviewer(llm);
+    this.ownTurns = new OwnTurnTriggers(clock, timers, (sessionId, type) => this.handle(sessionId, { type }));
   }
 
   /** Puts the event on the session queue. Resolves when the turn ended or was dropped. */
   handle(sessionId: string, event: HarnessEvent): Promise<void> {
     return this.queue.push(sessionId, event);
+  }
+
+  /** The user changed the board (more than a move): a turn follows 10 seconds after the last change (spec 005/R7). */
+  boardChanged(sessionId: string): void {
+    this.ownTurns.boardChanged(sessionId);
   }
 
   /** True while an interviewer call of the session runs (spec 005/R10). */
@@ -56,24 +80,33 @@ export class HarnessService {
       const phase = findPhase(turn.phase.key);
       if (!phase) throw new Error(`Unknown phase ${turn.phase.key}`);
 
+      const trigger = effectiveTrigger(event.type, turn);
+      const previous = this.seenBoard(sessionId, turn.phase.id);
+      // An own turn with nothing new on the board, for example after a move only, makes no call.
+      if (trigger === 'board-change' && boardChanges(turn.board, previous).length === 0) return;
+
       const hint = interviewHint({
-        trigger: event.type,
+        trigger,
         phase,
         now: this.clock.now(),
         phaseEndsAt: turn.phaseEndsAt,
         deadlineAt: turn.deadlineAt,
       });
       this.setThinking(sessionId, true);
-      const result = await this.interviewer.ask(buildInterviewerRequest(turn, phase, hint), {
+      const request = buildInterviewerRequest(turn, phase, hint, describeBoard(turn.board, previous));
+      const result = await this.interviewer.ask(request, {
         language: turn.language,
-        // The agent always answers a user message (spec 005/R7). The first turn asks a question.
-        requireSay: true,
+        // The agent always answers a user message and asks a first question (spec 005/R7).
+        // On its own it may stay silent.
+        requireSay: trigger !== 'board-change',
         signal,
       });
       // Undefined: a newer event arrived during the call, so this answer is dropped (spec 005/R4).
       if (!result) return;
       if (result.fallback) this.logger.warn(`Session ${sessionId}: the interviewer failed twice, fallback sent`);
 
+      this.seenBoards.set(sessionId, { phaseId: turn.phase.id, board: turn.board });
+      if (result.answer.say === '') return;
       const message = await this.sessions.saveAgentMessage(sessionId, turn.phase.id, result.answer.say);
       this.bus.publish(sessionId, { type: 'message:new', payload: message });
     } finally {
@@ -82,10 +115,27 @@ export class HarnessService {
     }
   }
 
+  private seenBoard(sessionId: string, phaseId: string): Board {
+    const seen = this.seenBoards.get(sessionId);
+    return seen?.phaseId === phaseId ? seen.board : EMPTY_BOARD;
+  }
+
   private setThinking(sessionId: string, active: boolean): void {
     if (this.thinking.has(sessionId) === active) return;
     if (active) this.thinking.add(sessionId);
     else this.thinking.delete(sessionId);
     this.bus.publish(sessionId, { type: 'agent:thinking', payload: { active } });
   }
+}
+
+/**
+ * What the turn must do. A newer event aborts the running turn, so a board
+ * change can replace the turn of the first question or of a user message.
+ * The newer turn then still asks or answers (spec 005/R7).
+ */
+function effectiveTrigger(trigger: TurnTrigger, turn: TurnData): TurnTrigger {
+  if (trigger !== 'board-change') return trigger;
+  if (!turn.messages.some((message) => message.role === 'AGENT')) return 'start';
+  if (turn.messages.at(-1)?.role === 'USER') return 'user-message';
+  return trigger;
 }

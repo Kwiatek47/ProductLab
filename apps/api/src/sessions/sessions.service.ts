@@ -5,6 +5,8 @@ import { Clock } from '../common/clock';
 import type { TurnData } from '../harness/interview-sessions';
 import type { PublicUser } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { Board, EMPTY_BOARD } from './board';
+import { AcceptedBoard, BoardsService } from './boards.service';
 import { CreateSessionDto } from './sessions.dto';
 import { LiveSessionState, SessionStateStore } from './session-state.store';
 import {
@@ -31,6 +33,7 @@ export class SessionsService {
     private readonly catalog: CatalogService,
     private readonly liveStates: SessionStateStore,
     private readonly clock: Clock,
+    private readonly boards: BoardsService,
   ) {}
 
   /** Creates a session on a random task with one phase row per phase of the mode (spec 003/R1, R3, R5, R6). */
@@ -94,7 +97,13 @@ export class SessionsService {
   /** Full state of an own session (spec 005/R1). 404 for another user's session. */
   async getState(userId: string, sessionId: string): Promise<SessionState> {
     const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
-    return toSessionState(session, await this.messagesOf(sessionId), false);
+    // The live boards in Redis are newer than PostgreSQL (spec 004/R6, R7).
+    const boards = await this.boards.boardsOf(sessionId, session.phases);
+    const phases = session.phases.map((phase) => {
+      const live = boards.get(phase.id);
+      return live ? { ...phase, board: live.board as unknown as typeof phase.board, boardVersion: live.version } : phase;
+    });
+    return toSessionState({ ...session, phases }, await this.messagesOf(sessionId), false);
   }
 
   /**
@@ -141,6 +150,25 @@ export class SessionsService {
     return this.saveMessage(live.currentPhaseId, 'USER', text);
   }
 
+  /**
+   * Stores a board change of the owner (spec 004/R3, R4): only for the
+   * current phase of an IN_PROGRESS session (409), only the next version.
+   */
+  async updateBoard(
+    userId: string,
+    sessionId: string,
+    phaseId: string,
+    version: number,
+    board: Board,
+  ): Promise<AcceptedBoard> {
+    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
+    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
+    const live = await this.liveState(session);
+    const phase = session.phases.find((candidate) => candidate.id === phaseId);
+    if (!phase || phase.id !== live.currentPhaseId) throw new ConflictException('Phase is not the current phase');
+    return this.boards.accept(sessionId, phase, version, board);
+  }
+
   /** Stores an agent message (spec 005/R19). Used by the harness. */
   saveAgentMessage(_sessionId: string, phaseId: string, text: string): Promise<MessageView> {
     return this.saveMessage(phaseId, 'AGENT', text);
@@ -157,6 +185,7 @@ export class SessionsService {
     const phase = session.phases.find((candidate) => candidate.id === live.currentPhaseId);
     if (!phase) throw new Error(`Session ${sessionId} has no phase ${live.currentPhaseId}`);
     const messages = await this.messagesOf(sessionId);
+    const board = (await this.boards.boardsOf(sessionId, [phase])).get(phase.id)?.board ?? EMPTY_BOARD;
     return {
       sessionId,
       status: session.status,
@@ -167,6 +196,7 @@ export class SessionsService {
       phase: { id: phase.id, key: phase.phaseKey },
       phaseEndsAt: live.phaseEndsAt,
       deadlineAt: live.deadlineAt,
+      board,
       messages: messages.map((message) => ({ role: message.role, text: message.text })),
     };
   }

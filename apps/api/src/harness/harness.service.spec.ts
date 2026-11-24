@@ -1,19 +1,13 @@
-import { Clock } from '../common/clock';
+import { FakeClock } from '../common/fake-clock';
 import { EventBus, SessionEvent } from '../events/event-bus';
 import { deferred, FakeLlmClient, interviewerReply } from '../llm/fake-llm.client';
+import type { Board } from '../sessions/board';
 import type { MessageView } from '../sessions/session-views';
 import { HarnessService } from './harness.service';
 import { FALLBACK_SENTENCES } from './interviewer';
 import { InterviewSessions, TurnData } from './interview-sessions';
 
 const start = Date.parse('2026-11-24T10:00:00Z');
-
-class FakeClock extends Clock {
-  current = start;
-  now(): number {
-    return this.current;
-  }
-}
 
 /** Sessions in memory: one System Design session in progress. */
 class InMemorySessions extends InterviewSessions {
@@ -27,6 +21,7 @@ class InMemorySessions extends InterviewSessions {
     phase: { id: 'p1', key: 'system_design' },
     phaseEndsAt: start + 15 * 60_000,
     deadlineAt: start + 15 * 60_000,
+    board: { nodes: [], edges: [] },
     messages: [],
   };
   saved: MessageView[] = [];
@@ -51,6 +46,10 @@ class InMemorySessions extends InterviewSessions {
   addUserMessage(text: string): void {
     this.turn.messages.push({ role: 'USER', text });
   }
+
+  setBoard(board: Board): void {
+    this.turn.board = board;
+  }
 }
 
 describe('HarnessService', () => {
@@ -58,6 +57,7 @@ describe('HarnessService', () => {
   let llm: FakeLlmClient;
   let events: SessionEvent[];
   let harness: HarnessService;
+  let clock: FakeClock;
 
   beforeEach(() => {
     sessions = new InMemorySessions();
@@ -65,7 +65,8 @@ describe('HarnessService', () => {
     const bus = new EventBus();
     events = [];
     bus.subscribe((_sessionId, event) => events.push(event));
-    harness = new HarnessService(sessions, llm, bus, new FakeClock());
+    clock = new FakeClock(start);
+    harness = new HarnessService(sessions, llm, bus, clock, clock);
   });
 
   function agentTexts(): string[] {
@@ -139,5 +140,122 @@ describe('HarnessService', () => {
     await harness.handle('unknown', { type: 'start' });
 
     expect(llm.requests).toHaveLength(0);
+  });
+
+  describe('board changes (spec 005/R7)', () => {
+    const apiBoard: Board = {
+      nodes: [{ id: 'n1', type: 'service', position: { x: 0, y: 0 }, data: { text: 'API' } }],
+      edges: [],
+    };
+
+    /** The first question is asked, so later turns are not first turns. */
+    async function afterFirstQuestion(): Promise<void> {
+      llm.reply(interviewerReply('Od czego zaczniesz?'));
+      await harness.handle('s1', { type: 'start' });
+      events.length = 0;
+    }
+
+    function lastPrompt(): string {
+      return llm.requests.at(-1)?.messages.at(-1)?.content ?? '';
+    }
+
+    it('takes a turn 10 seconds after the last change, with the board and its changes in the context', async () => {
+      await afterFirstQuestion();
+      sessions.setBoard(apiBoard);
+      harness.boardChanged('s1');
+
+      clock.advance(9_999);
+      await clock.settle();
+      expect(llm.requests).toHaveLength(1);
+
+      llm.reply(interviewerReply('Co robi API?'));
+      clock.advance(1);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(2);
+      expect(lastPrompt()).toContain('- service: "API"');
+      expect(lastPrompt()).toContain('Changes since your last turn:\n- added service "API"');
+      expect(lastPrompt()).toContain('changed the board');
+      expect(agentTexts()).toEqual(['Co robi API?']);
+    });
+
+    it('sends no message when the agent has nothing to say about a change', async () => {
+      await afterFirstQuestion();
+      sessions.setBoard(apiBoard);
+      llm.reply(interviewerReply(''));
+
+      harness.boardChanged('s1');
+      clock.advance(10_000);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(2);
+      expect(agentTexts()).toEqual([]);
+      expect(sessions.saved).toHaveLength(1);
+      expect(events.map((event) => event.type)).toEqual(['agent:thinking', 'agent:thinking']);
+    });
+
+    it('shows a change only once: the next turn compares with the board of the last turn', async () => {
+      await afterFirstQuestion();
+      sessions.setBoard(apiBoard);
+      sessions.addUserMessage('Dodałem API.');
+      await harness.handle('s1', { type: 'user-message' });
+      expect(lastPrompt()).toContain('- added service "API"');
+
+      sessions.addUserMessage('Co dalej?');
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(lastPrompt()).toContain('Changes since your last turn: none.');
+    });
+
+    it('takes no turn when the board only moved since the last turn', async () => {
+      sessions.setBoard(apiBoard);
+      await afterFirstQuestion();
+      sessions.setBoard({ ...apiBoard, nodes: apiBoard.nodes.map((node) => ({ ...node, position: { x: 300, y: 80 } })) });
+
+      harness.boardChanged('s1');
+      clock.advance(10_000);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(1);
+      expect(events).toEqual([]);
+    });
+
+    it('still answers the user when a board change replaces the turn of a user message', async () => {
+      await afterFirstQuestion();
+      const slow = deferred<string>();
+      // The aborted call, then an empty answer that is invalid for a user message, then the answer.
+      llm.reply(slow.promise, interviewerReply(''), interviewerReply('Dlaczego cache?'));
+      sessions.addUserMessage('Dodam cache.');
+      const userTurn = harness.handle('s1', { type: 'user-message' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      sessions.setBoard(apiBoard);
+      harness.boardChanged('s1');
+
+      clock.advance(10_000);
+      slow.resolve(interviewerReply('Dropped answer'));
+      await clock.settle();
+      await userTurn;
+
+      expect(llm.requests).toHaveLength(4);
+      expect(lastPrompt()).toContain('last user message');
+      expect(agentTexts()).toEqual(['Dlaczego cache?']);
+    });
+
+    it('still asks the first question when a board change replaces the first turn', async () => {
+      const slow = deferred<string>();
+      llm.reply(slow.promise, interviewerReply(''), interviewerReply('Od czego zaczniesz?'));
+      const startTurn = harness.handle('s1', { type: 'start' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      sessions.setBoard(apiBoard);
+      harness.boardChanged('s1');
+
+      clock.advance(10_000);
+      slow.resolve(interviewerReply('Dropped'));
+      await clock.settle();
+      await startTurn;
+
+      expect(lastPrompt()).toContain('first question');
+      expect(agentTexts()).toEqual(['Od czego zaczniesz?']);
+    });
   });
 });
