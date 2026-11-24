@@ -181,4 +181,74 @@ describe('BoardPanel', () => {
     fireEvent.click(screen.getByText('API'));
     expect(screen.queryByRole('region', { name: 'Zaznaczono' })).not.toBeInTheDocument();
   });
+
+  it('after a failed send, waits for the next change instead of sending again', async () => {
+    let fail = true;
+    send = vi.fn((update: BoardUpdate) => {
+      sent.push(update);
+      if (!fail) return Promise.resolve({});
+      fail = false;
+      return Promise.reject(new SocketError('INVALID_STATE', 'Session is not in progress'));
+    });
+    renderBoard();
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Serwis' }));
+    await passSyncDelay();
+    await passSyncDelay();
+    await passSyncDelay();
+
+    expect(sent).toHaveLength(1);
+    expect(screen.getByRole('alert')).toHaveTextContent('Nie udało się zapisać tablicy.');
+
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Kolejka' }));
+    await passSyncDelay();
+    expect(sent.map((update) => update.version)).toEqual([1, 1]);
+  });
+
+  it('sends nothing when the board becomes read-only before the delay ends', async () => {
+    const { rerender } = render(
+      <BoardPanel
+        phase={{ id: 'phase-1', key: 'system_design', name: 'Projekt systemu', board: emptyBoard, boardVersion: 0 }}
+        readOnly={false}
+        send={send}
+        reload={reload}
+      />,
+    );
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Serwis' }));
+
+    rerender(
+      <BoardPanel
+        phase={{ id: 'phase-1', key: 'system_design', name: 'Projekt systemu', board: emptyBoard, boardVersion: 0 }}
+        readOnly
+        send={send}
+        reload={reload}
+      />,
+    );
+    await passSyncDelay();
+
+    expect(sent).toEqual([]);
+  });
+
+  it('"Usuń" removes every selected element', async () => {
+    renderBoard(
+      {
+        nodes: [
+          ...twoNodes.nodes,
+          { id: 'n3', type: 'db', position: { x: 400, y: 40 }, data: { text: 'Baza' } },
+        ],
+        edges: twoNodes.edges,
+      },
+      1,
+    );
+    fireEvent.click(screen.getByText('API'));
+    // React Flow adds to the selection while Control is held.
+    fireEvent.keyDown(document, { key: 'Control', code: 'ControlLeft' });
+    fireEvent.click(screen.getByText('Baza'));
+    fireEvent.keyUp(document, { key: 'Control', code: 'ControlLeft' });
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Zaznaczono' })).getByRole('button', { name: 'Usuń' }));
+    await passSyncDelay();
+
+    expect(sent[0]?.nodes.map((node) => node.id)).toEqual(['n1']);
+    expect(sent[0]?.edges).toEqual([]);
+  });
 });

@@ -108,6 +108,7 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inFlight = useRef(false);
   const unmounted = useRef(false);
+  const readOnlyRef = useRef(readOnly);
   const flushRef = useRef<() => void>(() => {});
 
   const schedule = useCallback(() => {
@@ -124,16 +125,18 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   }, []);
 
   const flush = useCallback(() => {
-    if (inFlight.current || unmounted.current) return;
+    if (inFlight.current || unmounted.current || readOnlyRef.current) return;
     const board = toWireBoard(latest.current.nodes, latest.current.edges);
     const json = JSON.stringify(board);
     if (json === serverBoard.current) return;
     const next = version.current + 1;
     inFlight.current = true;
+    let sent = false;
     send({ phaseId: phase.id, version: next, ...board })
       .then(() => {
         version.current = next;
         serverBoard.current = json;
+        sent = true;
         setSyncError(false);
       })
       .catch(async (error: unknown) => {
@@ -143,14 +146,14 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
           if (fresh && !unmounted.current) replaceBoard(fresh.board, fresh.boardVersion);
           return;
         }
+        // No retry loop: the next change of the user tries again.
         setSyncError(true);
       })
       .finally(() => {
         inFlight.current = false;
-        // Changes made during the request go out now.
-        if (!unmounted.current && JSON.stringify(toWireBoard(latest.current.nodes, latest.current.edges)) !== serverBoard.current) {
-          schedule();
-        }
+        // Changes made during a successful request go out now.
+        const changed = JSON.stringify(toWireBoard(latest.current.nodes, latest.current.edges)) !== serverBoard.current;
+        if (sent && changed && !unmounted.current) schedule();
       });
   }, [phase.id, send, reload, replaceBoard, schedule]);
 
@@ -160,7 +163,11 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
 
   useEffect(() => {
     latest.current = { nodes, edges };
-    if (readOnly) return;
+    readOnlyRef.current = readOnly;
+    if (readOnly) {
+      clearTimeout(timer.current);
+      return;
+    }
     if (JSON.stringify(toWireBoard(nodes, edges)) !== serverBoard.current) schedule();
   }, [nodes, edges, readOnly, schedule]);
 
@@ -220,15 +227,13 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
     setEditing(null);
   };
 
+  /** Removes every selected element and the connections of removed nodes, like the Delete key. */
   const removeSelected = () => {
-    if (selectedNode) {
-      setNodes((current) => current.filter((node) => node.id !== selectedNode.id));
-      setEdges((current) =>
-        current.filter((edge) => edge.source !== selectedNode.id && edge.target !== selectedNode.id),
-      );
-    } else if (selectedEdge) {
-      setEdges((current) => current.filter((edge) => edge.id !== selectedEdge.id));
-    }
+    const removed = new Set(nodes.filter((node) => node.selected).map((node) => node.id));
+    setNodes((current) => current.filter((node) => !removed.has(node.id)));
+    setEdges((current) =>
+      current.filter((edge) => !edge.selected && !removed.has(edge.source) && !removed.has(edge.target)),
+    );
     setEditing(null);
   };
 
