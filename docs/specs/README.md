@@ -33,7 +33,7 @@ Only the project author changes the status to `approved`.
 
 | No. | Feature | Status |
 |---|---|---|
-| [001](001-auth.md) | Account and login | `draft` |
+| [001](001-auth.md) | Account and login | `approved` |
 | [002](002-catalog-admin.md) | Catalog and admin panel | `draft` |
 | [003](003-session-setup.md) | Session setup | `draft` |
 | [004](004-whiteboard.md) | Whiteboard | `draft` |
