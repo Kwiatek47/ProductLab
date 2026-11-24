@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send` and `board:update` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update` and `session:end` with `message:new`, `agent:thinking`, `timer:warning` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -174,11 +174,13 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 | `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
 | `voice:output` | `enabled` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. |
 | `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
-| `session:end` | none | The user ends the session |
+| `session:end` | none (a payload with fields gives `VALIDATION_FAILED`) | The user ends the session. Only allowed in `IN_PROGRESS`. The acknowledgement data is the full state after the end: status `EVALUATING`, or `ABANDONED` when the session has no user message and no board element. |
 
 The server detects silence and timers itself. The client does not send them.
 
-`session:start`, `message:send` and `board:update` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
+`session:start`, `message:send`, `board:update` and `session:end` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
+
+The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R17). The live boards are saved to PostgreSQL first. Both send `session:status` to every connection of the session. A running agent answer is then dropped.
 
 `board:update` (spec 004):
 - A node is `{ id, type, position: { x, y }, data: { text } }`. `type` is an element type of the phase palette (product.md, "Boards"). An edge is `{ id, source, target, label? }`. Other fields are rejected.
@@ -201,7 +203,7 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `requirement:new` | `id`, `text` | New requirement for the list next to the board |
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |
 | `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
-| `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends |
+| `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends (`secondsLeft` is 300). Sent once. It is not sent again after a restart inside the last 5 minutes: the client also shows the warning from `deadlineAt`. |
 | `session:status` | `status` | Status change, for example `EVALUATING` or `COMPLETED` |
 | `error` | `code`, `message` | Error not linked to a specific client event |
 

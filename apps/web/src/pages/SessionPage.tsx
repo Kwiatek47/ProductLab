@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, notifyUnauthorized, type MessageView, type SessionState, type SessionStatus } from '../api';
 import { BoardPanel, type BoardUpdate } from '../components/BoardPanel';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
+import { isWarning, useSessionTime } from '../session-time';
+import { EndSessionDialog } from './EndSessionDialog';
+import { SessionClocks } from './SessionClocks';
 
 type View =
   | { kind: 'loading' }
@@ -15,14 +18,20 @@ const MAX_MESSAGE_LENGTH = 2000;
 
 /**
  * Session screen, artboard "3. Sesja". Brief before the start (state 1.1),
- * then the board and the conversation (state 1.2). Clocks and end (T07),
- * requirements and live notes (T08) come later.
+ * then the board and the conversation (state 1.2), the clocks, the warning
+ * (2.5), the lost connection (2.4) and the end (3.1). Requirements and live
+ * notes (T08) and the result (T12) come later.
  */
 export function SessionPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [view, setView] = useState<View>({ kind: 'loading' });
   const socketRef = useRef<SessionSocket | null>(null);
+  /** False while the connection is lost (state 2.4): actions are disabled. */
+  const [connected, setConnected] = useState(true);
+  /** True after `timer:warning` (state 2.5). */
+  const [warned, setWarned] = useState(false);
+  const [confirmingEnd, setConfirmingEnd] = useState(false);
 
   useEffect(() => {
     const socket = openSessionSocket();
@@ -35,13 +44,14 @@ export function SessionPage() {
     const join = () => {
       socket
         .request<SessionState>('session:join', { sessionId: id })
-        .then((state) =>
+        .then((state) => {
+          setConnected(true);
           setView((current) =>
             current.kind === 'ready'
               ? { kind: 'ready', state: { ...state, messages: mergeMessages(state.messages, current.state.messages) } }
               : { kind: 'ready', state },
-          ),
-        )
+          );
+        })
         .catch((error: unknown) =>
           setView({ kind: error instanceof SocketError && error.code === 'NOT_FOUND' ? 'not-found' : 'error' }),
         );
@@ -58,6 +68,8 @@ export function SessionPage() {
         update((state) => ({ ...state, agentThinking: active })),
       ),
       socket.on<{ status: SessionStatus }>('session:status', ({ status }) => update((state) => ({ ...state, status }))),
+      socket.on('disconnect', () => setConnected(false)),
+      socket.on('timer:warning', () => setWarned(true)),
     ];
     return () => {
       unsubscribe.forEach((stop) => stop());
@@ -91,7 +103,30 @@ export function SessionPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
-      <SessionHeader state={state} />
+      <SessionHeader
+        state={state}
+        warned={warned}
+        canEnd={connected && state.status === 'IN_PROGRESS'}
+        onEnd={() => setConfirmingEnd(true)}
+      />
+      {state.status === 'IN_PROGRESS' && (
+        <StatusBanners state={state} warned={warned} connected={connected} />
+      )}
+      {confirmingEnd && state.status === 'IN_PROGRESS' && (
+        <EndSessionDialog
+          connected={connected}
+          onCancel={() => setConfirmingEnd(false)}
+          onConfirm={async () => {
+            const ended = await request<SessionState>('session:end');
+            setConfirmingEnd(false);
+            setView((current) =>
+              current.kind === 'ready'
+                ? { kind: 'ready', state: { ...ended, messages: mergeMessages(ended.messages, current.state.messages) } }
+                : current,
+            );
+          }}
+        />
+      )}
       {state.status === 'CREATED' ? (
         <Brief
           state={state}
@@ -115,6 +150,18 @@ export function SessionPage() {
             });
           }}
         />
+      ) : state.status !== 'IN_PROGRESS' ? (
+        <EndedPlaceholder status={state.status}>
+          {boardPhase && (
+            <BoardPanel
+              key={boardPhase.id}
+              phase={boardPhase}
+              readOnly
+              send={() => Promise.reject(new Error('The session ended'))}
+              reload={() => Promise.resolve(undefined)}
+            />
+          )}
+        </EndedPlaceholder>
       ) : (
         <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
           {boardPhase && (
@@ -122,7 +169,8 @@ export function SessionPage() {
               // A new phase gets a new board component with its own version.
               key={boardPhase.id}
               phase={boardPhase}
-              readOnly={state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
+              // While the connection is lost the board is read only (state 2.4).
+              readOnly={!connected || state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
               send={(update: BoardUpdate) => request('board:update', update)}
               reload={async () => {
                 const fresh = await request<SessionState>('session:join', { sessionId: id });
@@ -137,6 +185,7 @@ export function SessionPage() {
           )}
           <Conversation
             state={state}
+            disabled={!connected || state.agentThinking}
             onSend={async (text) => {
               const message = await request<MessageView>('message:send', { text });
               setView((current) =>
@@ -152,7 +201,14 @@ export function SessionPage() {
   );
 }
 
-function SessionHeader({ state }: { state: SessionState }) {
+interface SessionHeaderProps {
+  state: SessionState;
+  warned: boolean;
+  canEnd: boolean;
+  onEnd: () => void;
+}
+
+function SessionHeader({ state, warned, canEnd, onEnd }: SessionHeaderProps) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
       <div className="min-w-0">
@@ -178,6 +234,19 @@ function SessionHeader({ state }: { state: SessionState }) {
           </li>
         ))}
       </ol>
+      {state.status === 'IN_PROGRESS' && (
+        <div className="flex items-center gap-4">
+          <SessionClocks state={state} warned={warned} />
+          <button
+            type="button"
+            disabled={!canEnd}
+            onClick={onEnd}
+            className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+          >
+            Zakończ
+          </button>
+        </div>
+      )}
     </header>
   );
 }
@@ -253,12 +322,66 @@ function Brief({ state, onBack, onStart }: BriefProps) {
   );
 }
 
+interface StatusBannersProps {
+  state: SessionState;
+  warned: boolean;
+  connected: boolean;
+}
+
+/** The lost connection (state 2.4) and the last 5 minutes (state 2.5). */
+function StatusBanners({ state, warned, connected }: StatusBannersProps) {
+  const { sessionSecondsLeft } = useSessionTime(state);
+  return (
+    <>
+      {!connected && (
+        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800 sm:px-6">
+          Utracono połączenie. Łączymy ponownie… Zegar sesji biegnie dalej.
+        </p>
+      )}
+      {isWarning(sessionSecondsLeft, warned) && (
+        <p role="alert" className="border-b border-orange-200 bg-orange-50 px-4 py-2 text-sm text-orange-800 sm:px-6">
+          Ostatnie 5 minut sesji. Zadbaj o podsumowanie swojego rozwiązania.
+        </p>
+      )}
+    </>
+  );
+}
+
+interface EndedPlaceholderProps {
+  status: SessionStatus;
+  /** The read-only board of the session (spec 004/R8). */
+  children?: ReactNode;
+}
+
+/** After the end, until T12 adds the result states. */
+function EndedPlaceholder({ status, children }: EndedPlaceholderProps) {
+  const abandoned = status === 'ABANDONED';
+  return (
+    <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 p-4 sm:p-6">
+      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h1 className="text-2xl font-bold">{abandoned ? 'Sesja zakończona bez oceny' : 'Sesja zakończona'}</h1>
+        <p className="mt-3 text-slate-700">
+          {abandoned
+            ? 'W sesji nie było żadnej wiadomości ani elementu na tablicy, więc nie dostała oceny.'
+            : 'Oceniamy Twoją sesję. Wynik pojawi się tutaj.'}
+        </p>
+        <Link to="/" className="mt-4 inline-block font-medium text-indigo-700 underline">
+          Wróć do strony głównej
+        </Link>
+      </section>
+      {children}
+    </main>
+  );
+}
+
 interface ConversationProps {
   state: SessionState;
+  /** True while the agent thinks (state 2.5) or the connection is lost (state 2.4). */
+  disabled: boolean;
   onSend: (text: string) => Promise<void>;
 }
 
-function Conversation({ state, onSend }: ConversationProps) {
+function Conversation({ state, disabled, onSend }: ConversationProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -271,7 +394,7 @@ function Conversation({ state, onSend }: ConversationProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = text.trim();
-    if (!value || sending) return;
+    if (!value || sending || disabled) return;
     setSending(true);
     setError('');
     onSend(value)
@@ -337,7 +460,7 @@ function Conversation({ state, onSend }: ConversationProps) {
         <div className="mt-2 flex justify-end">
           <button
             type="submit"
-            disabled={!text.trim() || sending}
+            disabled={!text.trim() || sending || disabled}
             className="rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             Wyślij

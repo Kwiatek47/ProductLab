@@ -33,6 +33,13 @@ export class SendMessageDto {
   text!: string;
 }
 
+/** Validates the payload of an event that has none: nothing or an empty object. Throws VALIDATION_FAILED. */
+export function validateNoPayload(payload: unknown): void {
+  if (payload === undefined || payload === null) return;
+  if (typeof payload === 'object' && !Array.isArray(payload) && Object.keys(payload).length === 0) return;
+  throw new WsError('VALIDATION_FAILED', 'This event has no payload');
+}
+
 const idRule = () => Length(1, BOARD_LIMITS.id, { message: `must have 1 to ${BOARD_LIMITS.id} characters` });
 const textRule = () => MaxLength(BOARD_LIMITS.text, { message: `must have at most ${BOARD_LIMITS.text} characters` });
 const finite = { allowNaN: false, allowInfinity: false };

@@ -2,7 +2,9 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
+import type { Prisma, SessionStatus } from '../generated/prisma/client';
 import type { TurnData } from '../harness/interview-sessions';
+import type { LiveDeadline } from '../harness/session-lifecycle';
 import type { PublicUser } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Board, EMPTY_BOARD } from './board';
@@ -154,9 +156,15 @@ export class SessionsService {
   /** Stores a text message of the user in the current phase (spec 005/R3, R19). Only IN_PROGRESS (409). */
   async addUserMessage(userId: string, sessionId: string, text: string): Promise<MessageView> {
     const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
-    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
-    const live = await this.liveState(session);
-    return this.saveMessage(live.currentPhaseId, 'USER', text);
+    // The row lock orders the insert against endSession: a message is either
+    // counted by the end or rejected (spec 005/R17).
+    return this.prisma.$transaction(async (tx) => {
+      if ((await lockSession(tx, sessionId)) !== 'IN_PROGRESS') {
+        throw new ConflictException('Session is not in progress');
+      }
+      const live = await this.liveState(session);
+      return this.saveMessage(live.currentPhaseId, 'USER', text, tx);
+    });
   }
 
   /**
@@ -210,6 +218,45 @@ export class SessionsService {
     };
   }
 
+  /**
+   * Ends a session in progress (spec 005/R17): the active phase ends, the
+   * status becomes EVALUATING, or ABANDONED when there is no user message
+   * and no board element. Undefined when the session is not in progress.
+   * The live boards are saved first, so a board element counts (spec 004/R6).
+   */
+  async endSession(sessionId: string): Promise<SessionStatus | undefined> {
+    await this.boards.saveBoards(sessionId);
+    const endedAt = new Date(this.clock.now());
+    const status = await this.prisma.$transaction(async (tx) => {
+      if ((await lockSession(tx, sessionId)) !== 'IN_PROGRESS') return undefined;
+      const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, include: { phases: true } });
+      const userMessages = await tx.message.count({ where: { role: 'USER', sessionPhase: { sessionId } } });
+      const hasBoardElement = session.phases.some((phase) => hasNodes(phase.board));
+      const status: SessionStatus = userMessages === 0 && !hasBoardElement ? 'ABANDONED' : 'EVALUATING';
+      await tx.session.update({ where: { id: sessionId }, data: { status, endedAt } });
+      await tx.sessionPhase.updateMany({ where: { sessionId, status: 'ACTIVE' }, data: { status: 'DONE', endedAt } });
+      return status;
+    });
+    if (status) await this.forgetLiveStates([sessionId]);
+    return status;
+  }
+
+  /** Deadlines of all sessions in progress: from Redis, or from PostgreSQL when Redis lost them (spec 005/R18). */
+  async liveDeadlines(): Promise<LiveDeadline[]> {
+    const sessions = await this.prisma.session.findMany({
+      where: { status: 'IN_PROGRESS', deadlineAt: { not: null } },
+      select: { id: true, deadlineAt: true },
+    });
+    const deadlines: LiveDeadline[] = [];
+    for (const { id, deadlineAt } of sessions) {
+      const live = await this.liveStates.get(id);
+      const fallback = deadlineAt?.getTime();
+      const at = live?.deadlineAt ?? fallback;
+      if (at !== undefined) deadlines.push({ sessionId: id, deadlineAt: at });
+    }
+    return deadlines;
+  }
+
   /** Live state from Redis. Rebuilt from PostgreSQL when Redis lost it (architecture.md, "Session resume"). */
   private async liveState(session: SessionWithTaskAndPhases): Promise<LiveSessionState> {
     const stored = await this.liveStates.get(session.id);
@@ -232,8 +279,13 @@ export class SessionsService {
     return rebuilt;
   }
 
-  private async saveMessage(phaseId: string, role: 'USER' | 'AGENT', text: string): Promise<MessageView> {
-    const message = await this.prisma.message.create({
+  private async saveMessage(
+    phaseId: string,
+    role: 'USER' | 'AGENT',
+    text: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<MessageView> {
+    const message = await db.message.create({
       data: { sessionPhaseId: phaseId, role, source: 'TEXT', text, createdAt: new Date(this.clock.now()) },
     });
     return toMessageView(message);
@@ -251,4 +303,16 @@ export class SessionsService {
     if (!session) throw new NotFoundException('Session not found');
     return session;
   }
+}
+
+/** Locks the session row until the transaction ends. Returns its status, undefined when it does not exist. */
+async function lockSession(tx: Prisma.TransactionClient, sessionId: string): Promise<string | undefined> {
+  const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "Session" WHERE id = ${sessionId} FOR UPDATE`;
+  return rows[0]?.status;
+}
+
+/** True when a stored board (React Flow nodes and edges) has at least one element. */
+function hasNodes(board: unknown): boolean {
+  if (typeof board !== 'object' || board === null || !('nodes' in board)) return false;
+  return Array.isArray(board.nodes) && board.nodes.length > 0;
 }
