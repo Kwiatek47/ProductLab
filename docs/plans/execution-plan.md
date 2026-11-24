@@ -101,11 +101,11 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T17,T19 done
+  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T15,T17,T19 done
   class T02,T23 hitl
   class T12,T14 ready
   class T13,T16,T18,T21,T22,T24,T25 blocked
-  class T15,T20 progress
+  class T20 progress
 ```
 <!-- dag:mermaid:end -->
 
@@ -183,7 +183,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | [T12](tickets/T12-evaluation.md) | Evaluation and result view | 007/US1, 007/US2, 007/US4 | AFK | T06, T07 | T13, T16, T18, T24 | 3 | W3-A | Ready |
 | [T13](tickets/T13-history.md) | Session history | 008/US1, 008/US2, 008/US3 | AFK | T09, T12 | T16, T22 | 4 | W4-A | Blocked |
 | [T14](tickets/T14-multi-phase.md) | Multi-phase modes and phase change | 005/US5, 004/US1 | AFK | T06, T07, T08 | T24 | 3 | W3-B | Ready |
-| [T15](tickets/T15-voice.md) | Voice conversation | 006/US1, 006/US2, 006/US3 | AFK | T05 | T25 | 2 | W2-B | In Progress |
+| [T15](tickets/T15-voice.md) | Voice conversation | 006/US1, 006/US2, 006/US3 | AFK | T05 | T25 | 2 | W2-B | Done |
 | [T16](tickets/T16-evaluation-retry.md) | Evaluation retry | 007/US3 | AFK | T12, T13 | T25 | 5 | W5-A | Blocked |
 | [T17](tickets/T17-admin-roles.md) | Admin - user roles | 002/US4 | AFK | T10 | T25 | 3 | W3-A | Done |
 | [T18](tickets/T18-progress.md) | Progress view | 008/US4 | AFK | T09, T12 | T21 | 4 | W4-A | Blocked |

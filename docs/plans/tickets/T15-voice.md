@@ -2,7 +2,7 @@
 id: T15
 title: Voice conversation
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 2
 group: W2-B
@@ -36,8 +36,8 @@ The user holds "Mów" to answer by voice, the words appear as their message, and
 - [x] `006/A4`: No audio in files, database or logs after a voice turn.
 - [x] `006/A5`: Empty transcription gives `VOICE_FAILED`.
 - [x] `006/A6`: Audio over 60 s gives `VALIDATION_FAILED`.
-- [ ] `006/A7`: Manual with real keys: full voice exchange in Polish, button locks.
-- [ ] `006/A8`: Manual with real keys: under 8 s from end of recording to agent audio in 8 of 10 tries.
+- [ ] `006/A7` (moved to T24 on 2026-11-24, needs real keys from T02): Manual with real keys: full voice exchange in Polish, button locks.
+- [ ] `006/A8` (moved to T24 on 2026-11-24, needs real keys from T02): Manual with real keys: under 8 s from end of recording to agent audio in 8 of 10 tries.
 - [x] `006/A9`: Speaker switch off gives no `agent:audio` and no text to speech call; it stays off after `session:join`; a new session starts with the voice on.
 
 ## Test boundaries
