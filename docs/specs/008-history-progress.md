@@ -1,6 +1,6 @@
 # 008: History and progress
 
-- Status: `draft`
+- Status: `approved`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F8
 - Requirements from [requirements.md](../requirements.md): FR13, FR14, NFR1, NFR12

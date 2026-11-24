@@ -106,7 +106,8 @@ graph LR
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
   class T01 done
   class T02,T03 hitl
-  class T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T23,T24,T25 blocked
+  class T04 ready
+  class T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T23,T24,T25 blocked
 ```
 <!-- dag:mermaid:end -->
 
@@ -173,7 +174,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | [T01](tickets/T01-scaffold.md) | Scaffold, Docker and CI | - | AFK | - | T04, T23 | 0 | W0-A | Done |
 | [T02](tickets/T02-ai-models.md) | Choose AI models and set API keys | - | HITL | - | T15, T24 | 0 | W0-B | HITL |
 | [T03](tickets/T03-deploy-target.md) | Choose deployment target | - | HITL | - | T23 | 0 | W0-B | HITL |
-| [T04](tickets/T04-auth.md) | Account - register, log in, log out | 001/US1, 001/US2, 001/US3 | AFK | T01 | T05, T11 | 1 | W1-A | Blocked |
+| [T04](tickets/T04-auth.md) | Account - register, log in, log out | 001/US1, 001/US2, 001/US3 | AFK | T01 | T05, T11 | 1 | W1-A | Ready |
 | [T05](tickets/T05-tracer-interview.md) | Tracer bullet - first interview turn (System Design, text) | 002/US1, 002/US5, 003/US2, 003/US4, 003/US5, 005/US1, 005/US2 | AFK | T04 | T06, T07, T08, T09, T10, T15, T19 | 1 | W1-B | Blocked |
 | [T06](tickets/T06-board.md) | System design board with autosave | 004/US1, 004/US2, 005/US2 | AFK | T05 | T12, T14 | 2 | W2-A | Blocked |
 | [T07](tickets/T07-session-clock.md) | Session clock, end and resume | 005/US6, 005/US7 | AFK | T05 | T12, T14 | 2 | W2-B | Blocked |

@@ -1,6 +1,6 @@
 # 001: Account and login
 
-- Status: `draft`
+- Status: `approved`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F1
 - Requirements from [requirements.md](../requirements.md): FR1, FR2, NFR7, NFR8, NFR9, NFR10, NFR11, NFR12
