@@ -4,11 +4,14 @@ import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalo
 import { Clock } from '../common/clock';
 import type { Prisma, SessionStatus } from '../generated/prisma/client';
 import type { TurnData } from '../harness/interview-sessions';
+import type { InterviewerNote } from '../harness/interviewer';
 import type { LiveDeadline } from '../harness/session-lifecycle';
 import type { PublicUser } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { Board, EMPTY_BOARD } from './board';
 import { AcceptedBoard, BoardsService } from './boards.service';
+import { CoveredTopicsStore } from './covered-topics.store';
+import { ObservationView, RequirementView, toObservationView, toRequirementView } from './requirement-views';
 import { CreateSessionDto } from './sessions.dto';
 import { LiveSessionState, SessionStateStore } from './session-state.store';
 import {
@@ -36,6 +39,7 @@ export class SessionsService {
     private readonly liveStates: SessionStateStore,
     private readonly clock: Clock,
     private readonly boards: BoardsService,
+    private readonly coveredTopics: CoveredTopicsStore,
   ) {}
 
   /** Creates a session on a random task with one phase row per phase of the mode (spec 003/R1, R3, R5, R6). */
@@ -68,6 +72,8 @@ export class SessionsService {
           liveNotes: dto.liveNotes ?? true,
           definitionVersion: DEFINITION_VERSION,
           phases: { create: mode.phases.map((phase, order) => ({ order, phaseKey: phase.key })) },
+          // Not released yet: no phase and no release time (spec 003/R4).
+          requirements: { create: this.catalog.plannedRequirementsFor(task).map((text) => ({ text })) },
         },
         include: { task: true, phases: true },
       });
@@ -89,10 +95,14 @@ export class SessionsService {
     throw new ConflictException('Only a CREATED session can be deleted');
   }
 
-  /** Deletes the live state of sessions that no longer exist, for example after an account delete (spec 001/R9). */
+  /** Deletes the live state (board, deadlines, covered topics) of sessions that ended or no longer exist (spec 001/R9, 005/R17). */
   async forgetLiveStates(sessionIds: string[]): Promise<void> {
     await Promise.all(
-      sessionIds.flatMap((sessionId) => [this.liveStates.delete(sessionId), this.boards.forget(sessionId)]),
+      sessionIds.flatMap((sessionId) => [
+        this.liveStates.delete(sessionId),
+        this.boards.forget(sessionId),
+        this.coveredTopics.delete(sessionId),
+      ]),
     );
   }
 
@@ -114,7 +124,11 @@ export class SessionsService {
       const live = boards.get(phase.id);
       return live ? { ...phase, board: live.board as unknown as typeof phase.board, boardVersion: live.version } : phase;
     });
-    return toSessionState({ ...session, phases }, await this.messagesOf(sessionId), false);
+    return {
+      ...toSessionState({ ...session, phases }, await this.messagesOf(sessionId), false),
+      requirements: await this.releasedRequirementsOf(sessionId),
+      observations: await this.observationsOf(sessionId),
+    };
   }
 
   /**
@@ -195,9 +209,10 @@ export class SessionsService {
   async loadTurn(sessionId: string): Promise<TurnData | undefined> {
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
-      include: { task: true, phases: true },
+      // A stable order: requirement k of n is released k-th (spec 005/R11).
+      include: { task: true, phases: true, requirements: { orderBy: { id: 'asc' } } },
     });
-    if (session?.status !== 'IN_PROGRESS') return undefined;
+    if (session?.status !== 'IN_PROGRESS' || !session.startedAt) return undefined;
     const live = await this.liveState(session);
     const phase = session.phases.find((candidate) => candidate.id === live.currentPhaseId);
     if (!phase) throw new Error(`Session ${sessionId} has no phase ${live.currentPhaseId}`);
@@ -211,11 +226,53 @@ export class SessionsService {
       liveNotes: session.liveNotes,
       task: { title: session.task.title, text: session.task.text, expectedTopics: session.task.expectedTopics },
       phase: { id: phase.id, key: phase.phaseKey },
+      startedAt: session.startedAt.getTime(),
       phaseEndsAt: live.phaseEndsAt,
       deadlineAt: live.deadlineAt,
+      requirements: session.requirements.map((requirement) => ({
+        id: requirement.id,
+        text: requirement.text,
+        released: requirement.releasedAt !== null,
+      })),
+      coveredTopics: await this.coveredTopics.get(sessionId),
       board,
       messages: messages.map((message) => ({ role: message.role, text: message.text })),
     };
+  }
+
+  /** Releases a planned requirement of the session in the phase, now (spec 005/R11). Used by the harness. */
+  async releaseRequirement(sessionId: string, requirementId: string, phaseId: string): Promise<RequirementView | undefined> {
+    const { count } = await this.prisma.requirement.updateMany({
+      // The phase must belong to the same session.
+      where: { id: requirementId, sessionId, releasedAt: null, session: { phases: { some: { id: phaseId } } } },
+      data: { sessionPhaseId: phaseId, releasedAt: new Date(this.clock.now()) },
+    });
+    if (count === 0) return undefined;
+    return toRequirementView(await this.prisma.requirement.findUniqueOrThrow({ where: { id: requirementId } }));
+  }
+
+  /** Stores live notes in the phase, in order (spec 005/R12, R19). Used by the harness. */
+  async saveObservations(sessionId: string, phaseId: string, notes: InterviewerNote[]): Promise<ObservationView[]> {
+    const phase = await this.prisma.sessionPhase.findFirst({ where: { id: phaseId, sessionId }, select: { id: true } });
+    if (!phase) throw new Error(`Phase ${phaseId} is not a phase of session ${sessionId}`);
+    const createdAt = new Date(this.clock.now());
+    const stored = await this.prisma.$transaction(
+      notes.map((note) =>
+        this.prisma.observation.create({
+          data: { sessionPhaseId: phaseId, criterionKey: note.criterion, sentiment: note.sentiment, text: note.text, createdAt },
+          include: { sessionPhase: { select: { phaseKey: true } } },
+        }),
+      ),
+    );
+    return stored.map((observation) => toObservationView(observation, observation.sessionPhase.phaseKey));
+  }
+
+  /** Keeps expected topics the interviewer reported as covered (spec 005/R6). Used by the harness. */
+  async addCoveredTopics(sessionId: string, topics: string[]): Promise<void> {
+    await this.coveredTopics.add(sessionId, topics);
+    // The session may have ended or been deleted during the turn: never leave its topics behind.
+    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { status: true } });
+    if (session?.status !== 'IN_PROGRESS') await this.coveredTopics.delete(sessionId);
   }
 
   /**
@@ -289,6 +346,23 @@ export class SessionsService {
       data: { sessionPhaseId: phaseId, role, source: 'TEXT', text, createdAt: new Date(this.clock.now()) },
     });
     return toMessageView(message);
+  }
+
+  private async releasedRequirementsOf(sessionId: string): Promise<RequirementView[]> {
+    const released = await this.prisma.requirement.findMany({
+      where: { sessionId, releasedAt: { not: null } },
+      orderBy: [{ releasedAt: 'asc' }, { id: 'asc' }],
+    });
+    return released.flatMap((requirement) => toRequirementView(requirement) ?? []);
+  }
+
+  private async observationsOf(sessionId: string): Promise<ObservationView[]> {
+    const observations = await this.prisma.observation.findMany({
+      where: { sessionPhase: { sessionId } },
+      orderBy: { seq: 'asc' },
+      include: { sessionPhase: { select: { phaseKey: true } } },
+    });
+    return observations.map((observation) => toObservationView(observation, observation.sessionPhase.phaseKey));
   }
 
   private messagesOf(sessionId: string) {

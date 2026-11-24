@@ -126,6 +126,7 @@ model SessionPhase {
   endedAt      DateTime?
   messages     Message[]
   requirements Requirement[]
+  observations Observation[]
 
   @@unique([sessionId, order])
 }
@@ -150,6 +151,26 @@ model Message {
   sessionPhaseId String
   role           MessageRole
   source         MessageSource @default(TEXT)
+  text           String
+  createdAt      DateTime
+
+  @@index([sessionPhaseId, seq])
+}
+
+enum Sentiment {
+  POSITIVE
+  NEGATIVE
+}
+
+/// Live note of the interviewer (spec 005/R12). `criterionKey` is a criterion key of the phase definition.
+/// `seq` keeps the order of notes written in the same millisecond.
+model Observation {
+  id             String       @id @default(uuid())
+  seq            Int          @unique @default(autoincrement())
+  sessionPhase   SessionPhase @relation(fields: [sessionPhaseId], references: [id], onDelete: Cascade)
+  sessionPhaseId String
+  criterionKey   String
+  sentiment      Sentiment
   text           String
   createdAt      DateTime
 

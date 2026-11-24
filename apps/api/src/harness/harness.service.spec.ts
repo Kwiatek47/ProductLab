@@ -1,10 +1,11 @@
 import { FakeClock } from '../common/fake-clock';
 import { EventBus, SessionEvent } from '../events/event-bus';
 import { deferred, FakeLlmClient, interviewerReply } from '../llm/fake-llm.client';
+import type { ObservationView, RequirementView } from '../sessions/requirement-views';
 import type { Board } from '../sessions/board';
 import type { MessageView } from '../sessions/session-views';
 import { HarnessService } from './harness.service';
-import { FALLBACK_SENTENCES } from './interviewer';
+import { FALLBACK_SENTENCES, InterviewerNote } from './interviewer';
 import { InterviewSessions, TurnData } from './interview-sessions';
 
 const start = Date.parse('2026-11-24T10:00:00Z');
@@ -19,12 +20,17 @@ class InMemorySessions extends InterviewSessions {
     liveNotes: true,
     task: { title: 'Skracacz linków', text: 'Zaprojektuj skracacz.', expectedTopics: ['cache'] },
     phase: { id: 'p1', key: 'system_design' },
+    startedAt: start,
     phaseEndsAt: start + 15 * 60_000,
     deadlineAt: start + 15 * 60_000,
+    requirements: [],
+    coveredTopics: [],
     board: { nodes: [], edges: [] },
     messages: [],
   };
   saved: MessageView[] = [];
+  released: RequirementView[] = [];
+  observations: ObservationView[] = [];
 
   loadTurn(sessionId: string): Promise<TurnData | undefined> {
     return Promise.resolve(sessionId === this.turn.sessionId ? structuredClone(this.turn) : undefined);
@@ -41,6 +47,34 @@ class InMemorySessions extends InterviewSessions {
     this.saved.push(message);
     this.turn.messages.push({ role: 'AGENT', text });
     return Promise.resolve(message);
+  }
+
+  releaseRequirement(_sessionId: string, requirementId: string, phaseId: string): Promise<RequirementView | undefined> {
+    const requirement = this.turn.requirements.find((candidate) => candidate.id === requirementId);
+    if (!requirement || requirement.released) return Promise.resolve(undefined);
+    requirement.released = true;
+    const view = { id: requirement.id, text: requirement.text, phaseId, releasedAt: new Date(start).toISOString() };
+    this.released.push(view);
+    return Promise.resolve(view);
+  }
+
+  saveObservations(_sessionId: string, phaseId: string, notes: InterviewerNote[]): Promise<ObservationView[]> {
+    const views = notes.map((note, index) => ({
+      id: `o${this.observations.length + index + 1}`,
+      phaseId,
+      criterion: note.criterion,
+      criterionName: note.criterion,
+      sentiment: note.sentiment,
+      text: note.text,
+      createdAt: new Date(start).toISOString(),
+    }));
+    this.observations.push(...views);
+    return Promise.resolve(views);
+  }
+
+  addCoveredTopics(_sessionId: string, topics: string[]): Promise<void> {
+    this.turn.coveredTopics = [...new Set([...this.turn.coveredTopics, ...topics])];
+    return Promise.resolve();
   }
 
   addUserMessage(text: string): void {
@@ -157,6 +191,183 @@ describe('HarnessService', () => {
     await harness.handle('unknown', { type: 'start' });
 
     expect(llm.requests).toHaveLength(0);
+  });
+
+  describe('planned requirements (spec 005/R11)', () => {
+    const minute = 60_000;
+
+    beforeEach(() => {
+      sessions.turn.requirements = [
+        { id: 'r1', text: 'Linki wygasają po 30 dniach.', released: false },
+        { id: 'r2', text: 'Liczba kliknięć każdego linku.', released: false },
+      ];
+      sessions.addUserMessage('Pierwsza odpowiedź');
+      sessions.addUserMessage('Druga odpowiedź');
+    });
+
+    async function turnAt(minutes: number): Promise<string> {
+      clock.advance(start + minutes * minute - clock.now());
+      const before = llm.requests.length;
+      await harness.handle('s1', { type: 'user-message' });
+      return llm.requests[before]?.messages.at(-1)?.content ?? '';
+    }
+
+    function releasedIds(): string[] {
+      return events.flatMap((event) => (event.type === 'requirement:new' ? [event.payload.id] : []));
+    }
+
+    it('releases 2 requirements after 1/3 and 2/3 of the session time, each with requirement:new and the phase', async () => {
+      expect(await turnAt(4.9)).not.toContain('new requirement');
+      expect(releasedIds()).toEqual([]);
+
+      expect(await turnAt(5)).toContain('"Linki wygasają po 30 dniach."');
+      expect(releasedIds()).toEqual(['r1']);
+      expect(await turnAt(9.9)).not.toContain('new requirement');
+      expect(releasedIds()).toEqual(['r1']);
+
+      expect(await turnAt(10)).toContain('"Liczba kliknięć każdego linku."');
+      expect(releasedIds()).toEqual(['r1', 'r2']);
+      expect(sessions.released.map((requirement) => requirement.phaseId)).toEqual(['p1', 'p1']);
+      await turnAt(14);
+      expect(releasedIds()).toEqual(['r1', 'r2']);
+    });
+
+    it('emits requirement:new before the agent message that announces it', async () => {
+      await turnAt(5);
+
+      expect(events.map((event) => event.type)).toEqual([
+        'agent:thinking',
+        'requirement:new',
+        'message:new',
+        'agent:thinking',
+      ]);
+    });
+
+    it('waits until the user sent 2 messages', async () => {
+      sessions.turn.messages = [{ role: 'USER', text: 'Jedyna odpowiedź' }];
+
+      await turnAt(12);
+
+      expect(releasedIds()).toEqual([]);
+    });
+
+    it('keeps the requirement when the interviewer fails, and releases it in the next turn', async () => {
+      llm.reply('broken', 'broken again');
+      await turnAt(5);
+      expect(releasedIds()).toEqual([]);
+
+      await turnAt(5.5);
+
+      expect(releasedIds()).toEqual(['r1']);
+    });
+
+    it('keeps the requirement when a newer event drops the turn', async () => {
+      const slow = deferred<string>();
+      llm.reply(slow.promise);
+      clock.advance(start + 5 * minute - clock.now());
+      const first = harness.handle('s1', { type: 'user-message' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const second = harness.handle('s1', { type: 'user-message' });
+      slow.resolve(interviewerReply('Dropped'));
+      await Promise.all([first, second]);
+
+      expect(releasedIds()).toEqual(['r1']);
+      expect(llm.requests[1]?.messages.at(-1)?.content).toContain('"Linki wygasają po 30 dniach."');
+    });
+
+    it('releases on a board change turn and then the agent must speak', async () => {
+      sessions.turn.messages.push({ role: 'AGENT', text: 'Narysuj to.' });
+      sessions.setBoard({
+        nodes: [{ id: 'n1', type: 'service', position: { x: 0, y: 0 }, data: { text: 'API' } }],
+        edges: [],
+      });
+      // An empty "say" is not valid in a turn that gives a requirement: it is retried.
+      llm.reply(interviewerReply(''), interviewerReply('Nowe wymaganie jest na liście.'));
+      clock.advance(5 * minute);
+      harness.boardChanged('s1');
+
+      clock.advance(10_000);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(2);
+      expect(llm.requests[0]?.messages.at(-1)?.content).toContain('changed the board');
+      expect(llm.requests[0]?.messages.at(-1)?.content).not.toContain('empty "say"');
+      expect(releasedIds()).toEqual(['r1']);
+      expect(agentTexts()).toEqual(['Nowe wymaganie jest na liście.']);
+    });
+
+    it('puts the released requirements, one per line, into the context of later turns', async () => {
+      const systemOf = () => llm.requests.at(-1)?.messages[0]?.content ?? '';
+      await turnAt(5);
+
+      await turnAt(6);
+      expect(systemOf()).toContain('New requirements already given to the candidate:\n- Linki wygasają po 30 dniach.\n\n');
+      expect(systemOf()).not.toContain('Liczba kliknięć');
+
+      await turnAt(10);
+      await turnAt(11);
+      expect(systemOf()).toContain(
+        'New requirements already given to the candidate:\n- Linki wygasają po 30 dniach.\n- Liczba kliknięć każdego linku.\n',
+      );
+    });
+  });
+
+  describe('live notes (spec 005/R12)', () => {
+    const note = (criterion: string, text: string): InterviewerNote => ({ criterion, sentiment: 'POSITIVE', text });
+
+    it('stores the notes of the phase criteria and emits observation:new for each, after the message', async () => {
+      llm.reply(
+        interviewerReply('Dobrze.', {
+          notes: [note('scaling', 'Dobry pomysł na cache.'), note('unknown', 'Pominięta'), note('components_responsibilities', 'Jasne role.')],
+        }),
+      );
+
+      await harness.handle('s1', { type: 'start' });
+
+      expect(sessions.observations.map((observation) => observation.text)).toEqual(['Dobry pomysł na cache.', 'Jasne role.']);
+      expect(events.map((event) => event.type)).toEqual([
+        'agent:thinking',
+        'message:new',
+        'observation:new',
+        'observation:new',
+        'agent:thinking',
+      ]);
+      expect(events[2]).toEqual({ type: 'observation:new', payload: sessions.observations[0] });
+    });
+
+    it('stores and emits no notes when live notes are off', async () => {
+      sessions.turn.liveNotes = false;
+      llm.reply(interviewerReply('Dobrze.', { notes: [note('scaling', 'Nie powinno się pojawić.')] }));
+
+      await harness.handle('s1', { type: 'start' });
+
+      expect(sessions.observations).toEqual([]);
+      expect(events.some((event) => event.type === 'observation:new')).toBe(false);
+      expect(llm.requests[0]?.messages[0]?.content).toContain('Return an empty notes list');
+    });
+  });
+
+  describe('covered topics (spec 005/R6)', () => {
+    it('stores the expected topics the interviewer reports and leaves them out of the next hint', async () => {
+      sessions.turn.task.expectedTopics = ['cache', 'database'];
+      llm.reply(interviewerReply('Dobrze.', { coveredTopics: ['Cache', 'something else'] }));
+
+      await harness.handle('s1', { type: 'start' });
+      sessions.addUserMessage('Dalej');
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(sessions.turn.coveredTopics).toEqual(['cache']);
+      expect(llm.requests[0]?.messages.at(-1)?.content).toContain('Topics not covered yet: cache; database.');
+      expect(llm.requests[1]?.messages.at(-1)?.content).toContain('Topics not covered yet: database.');
+    });
+  });
+
+  it('names no topics in the hint when the task has no expected topics', async () => {
+    sessions.turn.task.expectedTopics = [];
+
+    await harness.handle('s1', { type: 'start' });
+
+    expect(llm.requests[0]?.messages.at(-1)?.content).not.toMatch(/topics/i);
   });
 
   describe('board changes (spec 005/R7)', () => {

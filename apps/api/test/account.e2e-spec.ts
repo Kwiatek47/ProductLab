@@ -6,8 +6,10 @@ import { App } from 'supertest/types';
 import { loginSessionKey, userLoginSessionsKey } from '../src/auth/login-session.store';
 import { seedTasks } from '../src/catalog/seed-tasks';
 import { Prisma } from '../src/generated/prisma/client';
+import { FakeLlmClient, interviewerReply } from '../src/llm/fake-llm.client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { REDIS } from '../src/redis/redis.module';
+import { coveredTopicsKey } from '../src/sessions/covered-topics.store';
 import { liveBoardKey } from '../src/sessions/live-board.store';
 import { liveSessionKey, SessionStateStore } from '../src/sessions/session-state.store';
 import { SessionsService } from '../src/sessions/sessions.service';
@@ -27,6 +29,7 @@ interface OwnedIds {
   phaseIds: string[];
   messageIds: string[];
   requirementIds: string[];
+  observationIds: string[];
   loginSessionIds: string[];
 }
 
@@ -36,9 +39,10 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
   let prisma: PrismaService;
   let redis: Redis;
   const sockets: Socket[] = [];
+  const llm = new FakeLlmClient();
 
   beforeAll(async () => {
-    app = await createTestApp();
+    app = await createTestApp(undefined, { llm });
     await app.listen(0, '127.0.0.1');
     url = await app.getUrl();
     prisma = app.get(PrismaService);
@@ -104,7 +108,10 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
     });
   }
 
-  /** A started session with a conversation and a released requirement, joined by `socket`. */
+  /**
+   * A started session with a conversation, a live note, a covered topic and a
+   * released requirement, joined by `socket`.
+   */
   async function liveSession(user: TestUser, socket: Socket): Promise<string> {
     const created = await request(app.getHttpServer())
       .post('/api/sessions')
@@ -116,6 +123,14 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
     const firstQuestion = nextAgentMessage(socket);
     await send(socket, 'session:start');
     await firstQuestion;
+    const { task } = await prisma.session.findUniqueOrThrow({ where: { id: sessionId }, include: { task: true } });
+    // The answer has a live note (an Observation row) and a covered topic (`live-session-topics:<sessionId>`).
+    llm.reply(
+      interviewerReply('Dlaczego ten serwis?', {
+        notes: [{ criterion: 'scaling', sentiment: 'POSITIVE', text: 'Dobry podział.' }],
+        coveredTopics: task.expectedTopics.slice(0, 1),
+      }),
+    );
     const answer = nextAgentMessage(socket);
     await send(socket, 'message:send', { text: 'Zacznę od klienta i serwisu.' });
     await answer;
@@ -128,10 +143,8 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       edges: [],
     });
     expect(board).toEqual({ ok: true, data: { phaseId: phase.id, version: 1 } });
-    // T08 releases requirements; until then the test writes one row itself.
-    await prisma.requirement.create({
-      data: { sessionId, sessionPhaseId: phase.id, text: 'Obsłuż 10 razy więcej użytkowników.', releasedAt: new Date() },
-    });
+    // A released requirement. The release by time is tested in requirements-notes.e2e-spec.ts.
+    await prisma.requirement.updateMany({ where: { sessionId }, data: { sessionPhaseId: phase.id, releasedAt: new Date() } });
     return sessionId;
   }
 
@@ -143,12 +156,17 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       select: { id: true },
     });
     const requirements = await prisma.requirement.findMany({ where: { session: { userId } }, select: { id: true } });
+    const observations = await prisma.observation.findMany({
+      where: { sessionPhase: { session: { userId } } },
+      select: { id: true },
+    });
     return {
       userId,
       sessionIds: sessions.map(({ id }) => id),
       phaseIds: phases.map(({ id }) => id),
       messageIds: messages.map(({ id }) => id),
       requirementIds: requirements.map(({ id }) => id),
+      observationIds: observations.map(({ id }) => id),
       loginSessionIds: cookies.map((cookie) => cookie.slice('productlab_session='.length)),
     };
   }
@@ -166,6 +184,7 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       SessionPhase: await prisma.sessionPhase.count({ where: { id: { in: ids.phaseIds } } }),
       Message: await prisma.message.count({ where: { id: { in: ids.messageIds } } }),
       Requirement: await prisma.requirement.count({ where: { id: { in: ids.requirementIds } } }),
+      Observation: await prisma.observation.count({ where: { id: { in: ids.observationIds } } }),
     };
   }
 
@@ -251,7 +270,11 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       const ids = await ownedIds(user.id, [user.cookie, secondCookie]);
       const { taskId } = await prisma.session.findUniqueOrThrow({ where: { id: sessionId } });
       expect(ids.messageIds.length).toBeGreaterThanOrEqual(3);
-      expect(await redisKeysOf(ids)).toEqual(expect.arrayContaining([liveSessionKey(sessionId), liveBoardKey(sessionId)]));
+      expect(ids.observationIds).toHaveLength(1);
+      expect(ids.requirementIds.length).toBeGreaterThanOrEqual(1);
+      expect(await redisKeysOf(ids)).toEqual(
+        expect.arrayContaining([liveSessionKey(sessionId), liveBoardKey(sessionId), coveredTopicsKey(sessionId)]),
+      );
       const disconnected = new Promise<string>((resolve) => socket.once('disconnect', resolve));
 
       const response = await deleteAccount(user.cookie).expect(204);
@@ -265,6 +288,7 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
         SessionPhase: 0,
         Message: 0,
         Requirement: 0,
+        Observation: 0,
       });
       expect(await prisma.task.count({ where: { id: taskId } })).toBe(1);
       expect(await redisKeysOf(ids)).toEqual([]);

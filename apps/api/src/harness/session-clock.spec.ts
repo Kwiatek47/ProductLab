@@ -3,6 +3,7 @@ import { EventBus, SessionEvent } from '../events/event-bus';
 import type { SessionStatus } from '../generated/prisma/client';
 import { deferred, FakeLlmClient, interviewerReply } from '../llm/fake-llm.client';
 import { EMPTY_BOARD } from '../sessions/board';
+import type { ObservationView, RequirementView } from '../sessions/requirement-views';
 import type { MessageView } from '../sessions/session-views';
 import { EvaluationStarter } from './evaluation-starter';
 import { HarnessService } from './harness.service';
@@ -35,8 +36,11 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
       liveNotes: true,
       task: { title: 'Skracacz linków', text: 'Zaprojektuj skracacz.', expectedTopics: [] },
       phase: { id: 'p1', key: 'system_design' },
+      startedAt: this.deadlineAt - 15 * MINUTE,
       phaseEndsAt: this.deadlineAt,
       deadlineAt: this.deadlineAt,
+      requirements: [],
+      coveredTopics: [],
       board: EMPTY_BOARD,
       messages: [],
     });
@@ -45,6 +49,18 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
   saveAgentMessage(_sessionId: string, _phaseId: string, text: string): Promise<MessageView> {
     this.saved.push(text);
     return Promise.resolve({ id: `m${this.saved.length}`, role: 'AGENT', source: 'TEXT', text, createdAt: '' });
+  }
+
+  releaseRequirement(): Promise<RequirementView | undefined> {
+    return Promise.resolve(undefined);
+  }
+
+  saveObservations(): Promise<ObservationView[]> {
+    return Promise.resolve([]);
+  }
+
+  addCoveredTopics(): Promise<void> {
+    return Promise.resolve();
   }
 
   endSession(sessionId: string): Promise<SessionStatus | undefined> {

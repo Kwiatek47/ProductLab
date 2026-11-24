@@ -1,8 +1,18 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, notifyUnauthorized, type MessageView, type SessionState, type SessionStatus } from '../api';
+import {
+  api,
+  notifyUnauthorized,
+  type MessageView,
+  type ObservationView,
+  type RequirementView,
+  type SessionState,
+  type SessionStatus,
+} from '../api';
 import { BoardPanel, type BoardUpdate } from '../components/BoardPanel';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
+import { LiveNotesPanel } from '../session/LiveNotesPanel';
+import { RequirementsList } from '../session/RequirementsList';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
 import { isWarning, useSessionTime } from '../session-time';
 import { EndSessionDialog } from './EndSessionDialog';
@@ -18,9 +28,9 @@ const MAX_MESSAGE_LENGTH = 2000;
 
 /**
  * Session screen, artboard "3. Sesja". Brief before the start (state 1.1),
- * then the board and the conversation (state 1.2), the clocks, the warning
- * (2.5), the lost connection (2.4) and the end (3.1). Requirements and live
- * notes (T08) and the result (T12) come later.
+ * then the board and the conversation (state 1.2), the requirements list
+ * and the live notes panel (2.1), the clocks, the warning (2.5), the lost
+ * connection (2.4) and the end (3.1). The result (T12) comes later.
  */
 export function SessionPage() {
   const { id = '' } = useParams();
@@ -40,16 +50,14 @@ export function SessionPage() {
       setView((current) => (current.kind === 'ready' ? { kind: 'ready', state: change(current.state) } : current));
 
     // Joined again after every reconnect: the acknowledgement holds the full state.
-    // A message can arrive just before it, so messages already shown are kept.
+    // A message, requirement or note can arrive just before it, so items already shown are kept.
     const join = () => {
       socket
         .request<SessionState>('session:join', { sessionId: id })
         .then((state) => {
           setConnected(true);
           setView((current) =>
-            current.kind === 'ready'
-              ? { kind: 'ready', state: { ...state, messages: mergeMessages(state.messages, current.state.messages) } }
-              : { kind: 'ready', state },
+            current.kind === 'ready' ? { kind: 'ready', state: keepShownItems(state, current.state) } : { kind: 'ready', state },
           );
         })
         .catch((error: unknown) =>
@@ -62,7 +70,13 @@ export function SessionPage() {
         if (error.data?.code === 'UNAUTHORIZED') notifyUnauthorized();
       }),
       socket.on<MessageView>('message:new', (message) =>
-        update((state) => ({ ...state, messages: withMessage(state.messages, message) })),
+        update((state) => ({ ...state, messages: withItem(state.messages, message) })),
+      ),
+      socket.on<RequirementView>('requirement:new', (requirement) =>
+        update((state) => ({ ...state, requirements: withItem(state.requirements, requirement) })),
+      ),
+      socket.on<ObservationView>('observation:new', (observation) =>
+        update((state) => ({ ...state, observations: withItem(state.observations, observation) })),
       ),
       socket.on<{ active: boolean }>('agent:thinking', ({ active }) =>
         update((state) => ({ ...state, agentThinking: active })),
@@ -121,7 +135,7 @@ export function SessionPage() {
             setConfirmingEnd(false);
             setView((current) =>
               current.kind === 'ready'
-                ? { kind: 'ready', state: { ...ended, messages: mergeMessages(ended.messages, current.state.messages) } }
+                ? { kind: 'ready', state: keepShownItems(ended, current.state) }
                 : current,
             );
           }}
@@ -142,8 +156,7 @@ export function SessionPage() {
               return {
                 kind: 'ready',
                 state: {
-                  ...started,
-                  messages: mergeMessages(started.messages, current.state.messages),
+                  ...keepShownItems(started, current.state),
                   agentThinking: current.state.agentThinking || started.agentThinking,
                 },
               };
@@ -164,37 +177,41 @@ export function SessionPage() {
         </EndedPlaceholder>
       ) : (
         <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-          {boardPhase && (
-            <BoardPanel
-              // A new phase gets a new board component with its own version.
-              key={boardPhase.id}
-              phase={boardPhase}
-              // While the connection is lost the board is read only (state 2.4).
-              readOnly={!connected || state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
-              send={(update: BoardUpdate) => request('board:update', update)}
-              reload={async () => {
-                const fresh = await request<SessionState>('session:join', { sessionId: id });
+          <div className="flex min-w-0 flex-col gap-4">
+            {boardPhase && (
+              <BoardPanel
+                // A new phase gets a new board component with its own version.
+                key={boardPhase.id}
+                phase={boardPhase}
+                // While the connection is lost the board is read only (state 2.4).
+                readOnly={!connected || state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
+                send={(update: BoardUpdate) => request('board:update', update)}
+                reload={async () => {
+                  const fresh = await request<SessionState>('session:join', { sessionId: id });
+                  setView((current) =>
+                    current.kind === 'ready' ? { kind: 'ready', state: keepShownItems(fresh, current.state) } : current,
+                  );
+                  return fresh.phases.find((phase) => phase.id === boardPhase.id);
+                }}
+              />
+            )}
+            <RequirementsList requirements={state.requirements} phases={state.phases} startedAt={state.startedAt} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            {state.liveNotes && <LiveNotesPanel observations={state.observations} />}
+            <Conversation
+              state={state}
+              disabled={!connected || state.agentThinking}
+              onSend={async (text) => {
+                const message = await request<MessageView>('message:send', { text });
                 setView((current) =>
                   current.kind === 'ready'
-                    ? { kind: 'ready', state: { ...fresh, messages: mergeMessages(fresh.messages, current.state.messages) } }
+                    ? { kind: 'ready', state: { ...current.state, messages: withItem(current.state.messages, message) } }
                     : current,
                 );
-                return fresh.phases.find((phase) => phase.id === boardPhase.id);
               }}
             />
-          )}
-          <Conversation
-            state={state}
-            disabled={!connected || state.agentThinking}
-            onSend={async (text) => {
-              const message = await request<MessageView>('message:send', { text });
-              setView((current) =>
-                current.kind === 'ready'
-                  ? { kind: 'ready', state: { ...current.state, messages: withMessage(current.state.messages, message) } }
-                  : current,
-              );
-            }}
-          />
+          </div>
         </main>
       )}
     </div>
@@ -479,11 +496,21 @@ function CenteredText({ text }: { text: string }) {
   );
 }
 
-/** Adds a message once: it can come both in an acknowledgement and in `message:new`. */
-function withMessage(messages: MessageView[], message: MessageView): MessageView[] {
-  return messages.some((existing) => existing.id === message.id) ? messages : [...messages, message];
+/** Adds an item once: it can come both in an acknowledgement and in a server event. */
+function withItem<T extends { id: string }>(items: T[], item: T): T[] {
+  return items.some((existing) => existing.id === item.id) ? items : [...items, item];
 }
 
-function mergeMessages(first: MessageView[], second: MessageView[]): MessageView[] {
-  return second.reduce(withMessage, first);
+function mergeItems<T extends { id: string }>(first: T[], second: T[]): T[] {
+  return second.reduce(withItem, first);
+}
+
+/** A fresh state from an acknowledgement, with the messages, requirements and notes already shown. */
+function keepShownItems(fresh: SessionState, shown: SessionState): SessionState {
+  return {
+    ...fresh,
+    messages: mergeItems(fresh.messages, shown.messages),
+    requirements: mergeItems(fresh.requirements, shown.requirements),
+    observations: mergeItems(fresh.observations, shown.observations),
+  };
 }

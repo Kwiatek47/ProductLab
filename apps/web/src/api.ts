@@ -191,6 +191,26 @@ export interface MessageView {
   createdAt: string;
 }
 
+/** Payload of `requirement:new` (spec 005/R11). */
+export interface RequirementView {
+  id: string;
+  text: string;
+  /** The phase in which it was released. */
+  phaseId: string;
+  releasedAt: string;
+}
+
+/** Payload of `observation:new`: a live note (spec 005/R12). */
+export interface ObservationView {
+  id: string;
+  phaseId: string;
+  criterion: string;
+  criterionName: string;
+  sentiment: 'POSITIVE' | 'NEGATIVE';
+  text: string;
+  createdAt: string;
+}
+
 export interface PhaseState extends PhaseSummary {
   board: Board;
   boardVersion: number;
@@ -206,8 +226,9 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   endedAt: string | null;
   phases: PhaseState[];
   messages: MessageView[];
-  requirements: unknown[];
-  observations: unknown[];
+  /** Released requirements, oldest first. */
+  requirements: RequirementView[];
+  observations: ObservationView[];
   pendingPhaseProposal: null;
   agentThinking: boolean;
 }

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Random } from '../common/random';
 import { Level, Prisma, Task } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { choosePlannedRequirements } from './planned-requirements';
 
 /** Tasks from the database (spec 002). Modes and phases come from definitions.ts. */
 @Injectable()
@@ -33,6 +34,11 @@ export class CatalogService {
       distinct: ['taskId'],
     });
     return chooseTask(candidates, new Set(solved.map((session) => session.taskId)), this.random);
+  }
+
+  /** 1 or 2 of the task's planned requirements, picked at random for a new session (spec 003/R4). */
+  plannedRequirementsFor(task: Pick<Task, 'plannedRequirements'>): string[] {
+    return choosePlannedRequirements(task.plannedRequirements, this.random);
   }
 
   /**

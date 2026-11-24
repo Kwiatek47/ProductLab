@@ -29,6 +29,7 @@ export function buildInterviewerRequest(
     `Task title: ${turn.task.title}`,
     `Task text: ${turn.task.text}`,
     `Hidden notes, never show them to the candidate. Expected topics: ${turn.task.expectedTopics.join('; ')}.`,
+    ...releasedRequirementsLine(turn),
     '',
     'Answer with one JSON object:',
     '- "say": what you tell the candidate. Empty only when you have nothing to say.',
@@ -60,4 +61,13 @@ export function buildInterviewerRequest(
       },
     ],
   };
+}
+
+/** Requirements the candidate already has in the list (spec 005/R11). Not the unreleased ones. */
+function releasedRequirementsLine(turn: TurnData): string[] {
+  const released = turn.requirements.filter((requirement) => requirement.released);
+  // One line each, so the model sees where one requirement ends.
+  return released.length > 0
+    ? ['New requirements already given to the candidate:', ...released.map((requirement) => `- ${requirement.text}`)]
+    : [];
 }

@@ -65,6 +65,30 @@ describe('Sessions (real PostgreSQL and Redis)', () => {
       expect(stored.phases.map((phase) => phase.phaseKey)).toEqual(['system_design']);
     });
 
+    it.each([
+      [0, 1],
+      [0.9, 2],
+    ])('with random %d stores %d unreleased requirements taken from the task (003/A4)', async (value, count) => {
+      const user = await registerUser(app);
+      random.value = value;
+
+      const response = await createSession(user.cookie, { mode: 'SYSTEM_DESIGN', level: 'MID' }).expect(201);
+      random.value = 0;
+
+      const stored = await prisma.session.findUniqueOrThrow({
+        where: { id: (response.body as { id: string }).id },
+        include: { requirements: true, task: true },
+      });
+      expect(stored.requirements).toHaveLength(count);
+      for (const requirement of stored.requirements) {
+        expect(stored.task.plannedRequirements).toContain(requirement.text);
+        expect(requirement.releasedAt).toBeNull();
+        expect(requirement.sessionPhaseId).toBeNull();
+      }
+      expect(new Set(stored.requirements.map((requirement) => requirement.text)).size).toBe(count);
+      expect(response.body).not.toHaveProperty('requirements');
+    });
+
     it.each(['CREATED', 'IN_PROGRESS'] as const)(
       'returns 409 with the active session id when a session is %s',
       async (status) => {

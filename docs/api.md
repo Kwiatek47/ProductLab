@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update` and `session:end` with `message:new`, `agent:thinking`, `timer:warning` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update` and `session:end` with `message:new`, `agent:thinking`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -140,6 +140,7 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - Response 201, the session summary: `{ id, status, mode, level, language, liveNotes, definitionVersion, createdAt, task: { id, number, title, text }, phases: [{ id, order, key, name, timeLimitSeconds, status }], totalSeconds }`. The task never has hidden notes. Phase `status` is `PENDING`, `ACTIVE` or `DONE`.
 - 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`. This check comes before the task check.
 - 404 with message `no task` when no active task matches the mode and level.
+- The new session gets 1 or 2 of the task's planned requirements, picked at random and not released yet (spec 003/R4). The response does not show them.
 
 `GET /api/sessions` (spec 008/R1; the home page uses `?status=CREATED,IN_PROGRESS` for the active session banner, spec 003/R5):
 - Query: `status` (optional, comma-separated list of session statuses), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
@@ -198,7 +199,7 @@ The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R
 - Only the current phase of an `IN_PROGRESS` session can change. Otherwise the answer is `INVALID_STATE`.
 - The server keeps the board in Redis and saves it to PostgreSQL 30 seconds after the first unsaved change. A change that is more than a move makes the agent take a turn 10 seconds after the last change (spec 005/R7). The server does not send the board to other connections.
 
-Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only), `observations`, `pendingPhaseProposal` (null until T14) and `agentThinking`.
+Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (null until T14) and `agentThinking`.
 
 ### Server to client
 
@@ -208,8 +209,8 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `message:new` | `id`, `role` (`USER` or `AGENT`), `source` (`TEXT` or `VOICE`), `text`, `createdAt` | New message, including the text of the user's recording |
 | `agent:thinking` | `active` (true or false) | "Agent is thinking" indicator |
 | `agent:audio` | `messageId`, `audio` | Agent voice to play |
-| `observation:new` | `criterion`, `sentiment` (`POSITIVE` or `NEGATIVE`), `text` | Live note for the panel |
-| `requirement:new` | `id`, `text` | New requirement for the list next to the board |
+| `observation:new` | `id`, `phaseId`, `criterion` (criterion key of the phase), `criterionName` (Polish name), `sentiment` (`POSITIVE` or `NEGATIVE`), `text` (up to 120 characters), `createdAt` | Live note for the panel. Sent only when the session has live notes on. |
+| `requirement:new` | `id`, `text`, `phaseId` (phase in which it was released), `releasedAt` (ISO time) | New requirement for the list next to the board |
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |
 | `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
 | `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends (`secondsLeft` is 300). Sent once. It is not sent again after a restart inside the last 5 minutes: the client also shows the warning from `deadlineAt`. |
