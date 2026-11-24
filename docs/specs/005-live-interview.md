@@ -53,7 +53,7 @@ Phases and time
 - R14: `phase:respond` with `accept: true` saves the board, ends the phase, starts the next one and emits `phase:changed` with its end time. With `accept: false`, the session continues and the next proposal comes at the earliest 3 minutes later (proposed).
 - R15: The session limit is hard. 5 minutes before the deadline the server emits `timer:warning`. At the deadline the session ends.
 - R16: `session:end` by the user ends the session. The UI asks for confirmation first.
-- R17: When the session ends, boards are saved and the status becomes `EVALUATING`, or `ABANDONED` if the deadline passed and the session has no user message and no board element. `session:status` is emitted.
+- R17: When the session ends, boards are saved and the status becomes `EVALUATING`. If the session has no user message and no board element, the status becomes `ABANDONED` instead. This applies both when the deadline passes and when the user ends the session (decided 2026-11-24). `session:status` is emitted.
 - R18: Deadlines are timestamps in Redis. A refresh, a reconnect or an API restart does not stop or reset the clock. Timers are rebuilt from the timestamps after a restart.
 - R19: Messages and live notes are written to PostgreSQL before they are emitted (NFR5).
 - R20: The harness reads and writes only through Sessions, and publishes only on the event bus (architecture.md, "Rules").
@@ -105,7 +105,7 @@ Interviewer: one OpenAI call per turn through `LlmClient`, structured output wit
 - [ ] A8 (R11): With a fixed random source and fake clock, 2 planned requirements are released after 1/3 and 2/3 of the session time, each with `requirement:new`, phase and time.
 - [ ] A9 (R12): With live notes on, notes are stored and emitted; with live notes off, no `observation:new` is emitted.
 - [ ] A10 (R13, R14): Multi-phase mode: phase timer or `requestPhaseChange` emits `phase:proposed`; accept emits `phase:changed` and saves the board; decline delays the next proposal by 3 minutes; no proposal in the last phase.
-- [ ] A11 (R15, R16, R17): `timer:warning` comes 5 minutes before the deadline; at the deadline the status becomes `EVALUATING`; an empty session becomes `ABANDONED`; `session:end` ends the session.
+- [ ] A11 (R15, R16, R17): `timer:warning` comes 5 minutes before the deadline; at the deadline the status becomes `EVALUATING`; `session:end` ends the session; an empty session becomes `ABANDONED` both at the deadline and after `session:end`.
 - [ ] A12 (R18): After an API restart in a test, the deadline and the pending timers are rebuilt from Redis.
 - [ ] A13 (NFR15): Coverage of the board translator and interview plan is at least 80%.
 - [ ] A14 (UI): Manual: state 1.2 appears after "Zaczynamy", and a text exchange with the agent works with a fake or real LLM.
@@ -118,4 +118,4 @@ Interviewer: one OpenAI call per turn through `LlmClient`, structured output wit
 
 ## Open questions
 
-- If the user clicks "Zakończ" on a session with no user message and no board element, is it `ABANDONED` (no evaluation) or evaluated? Proposal: `ABANDONED`, the same as when the time passes.
+- None.

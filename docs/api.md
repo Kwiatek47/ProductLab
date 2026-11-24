@@ -107,6 +107,7 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 | `board:update` | `phaseId`, `version`, `nodes`, `edges` | Full board state, sent 0.5 seconds after the last change. An older version is rejected. |
 | `message:send` | `text` (1 to 2000 characters) | Text message |
 | `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
+| `voice:output` | `enabled` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. |
 | `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
 | `session:end` | none | The user ends the session |
 

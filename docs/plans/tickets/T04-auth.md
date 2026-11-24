@@ -40,6 +40,7 @@ A visitor registers or logs in on the login page and reaches a protected home pa
 - [ ] `001/A7`: Logout makes the old cookie return 401.
 - [ ] `001/A8`: Protected endpoint without cookie returns 401; WebSocket without cookie is refused.
 - [ ] `001/A12`: Manual: login errors in Polish under the field; login, registration and logout flows.
+- [ ] `001/A15`: Login session lives 7 days and each authenticated request extends it; after 7 days without a request, 401.
 
 ## Test boundaries
 

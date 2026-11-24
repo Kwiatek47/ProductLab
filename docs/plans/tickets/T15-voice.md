@@ -20,9 +20,9 @@ The user holds "Mów" to answer by voice, the words appear as their message, and
 
 ## Scope
 
-- Spec requirements: `006/R1` to `006/R7`.
-- api: `SpeechToText` and `TextToSpeech` interfaces, ElevenLabs implementations and fakes, `voice:send`, `agent:audio`, `VOICE_FAILED`, blocking own-initiative turns while recording.
-- web: "Mów" button with mouse, touch and keyboard (state 2.2), recording limit 60 s, playback, "Agent mówi" indicator, voice label on messages, microphone permission handling.
+- Spec requirements: `006/R1` to `006/R8`.
+- api: `SpeechToText` and `TextToSpeech` interfaces, ElevenLabs implementations and fakes, `voice:send`, `voice:output`, `agent:audio`, `VOICE_FAILED`, blocking own-initiative turns while recording, the speaker switch value in the live session state.
+- web: "Mów" button with mouse, touch and keyboard (state 2.2), recording limit 60 s, playback, "Agent mówi" indicator, voice label on messages, microphone permission handling, speaker switch in the conversation header.
 
 ## Out of scope
 
@@ -38,6 +38,7 @@ The user holds "Mów" to answer by voice, the words appear as their message, and
 - [ ] `006/A6`: Audio over 60 s gives `VALIDATION_FAILED`.
 - [ ] `006/A7`: Manual with real keys: full voice exchange in Polish, button locks.
 - [ ] `006/A8`: Manual with real keys: under 8 s from end of recording to agent audio in 8 of 10 tries.
+- [ ] `006/A9`: Speaker switch off gives no `agent:audio` and no text to speech call; it stays off after `session:join`; a new session starts with the voice on.
 
 ## Test boundaries
 
@@ -47,7 +48,6 @@ The user holds "Mów" to answer by voice, the words appear as their message, and
 ## Files and hotspots
 
 - New `apps/api/src/voice`, `apps/api/src/realtime`, conversation panel in `apps/web`.
-- Spec 006 has an open question about when the agent speaks aloud. It must be answered before the spec is approved.
 
 ## Handoff
 

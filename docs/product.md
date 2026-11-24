@@ -97,6 +97,7 @@ A session is scored on the criteria of the phases it ran.
 **Voice**
 - The user holds a "talk" button to speak. The user cannot interrupt the agent.
 - The system does not store recordings. It stores only the text.
+- A speaker switch in the conversation turns the agent voice on or off. It is on when a session starts (decided 2026-11-24).
 
 **Tasks**
 - Tasks come from a catalog in the database. An admin manages the catalog.
@@ -111,7 +112,7 @@ A session is scored on the criteria of the phases it ran.
 - The overall score is from 0 to 100. Code calculates it from the criteria: `round((s - 1) / 4 * 100)`, where `s` is the average of all criterion scores. Every criterion has the same weight.
 - The result also lists 3 strengths and 3 things to improve.
 - The result has the same structure in every mode. Only the list of criteria differs.
-- If the session time passes and the session has no message and no board element, the session is marked as abandoned and gets no score.
+- If a session ends with no user message and no board element, it is marked as abandoned and gets no score. This applies when the session time passes and when the user clicks End (decided 2026-11-24).
 
 **Sessions**
 - A user can have at most one active session.
