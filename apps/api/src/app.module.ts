@@ -10,6 +10,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { RedisModule } from './redis/redis.module';
 import { SessionsModule } from './sessions/sessions.module';
+import { AccountModule } from './account/account.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -21,6 +22,7 @@ import { UsersModule } from './users/users.module';
     LlmModule,
     UsersModule,
     AuthModule,
+    AccountModule,
     CatalogModule,
     SessionsModule,
     HarnessModule,

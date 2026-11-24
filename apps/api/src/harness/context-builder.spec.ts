@@ -20,6 +20,7 @@ const turn: TurnData = {
   deadlineAt: 0,
   requirements: [],
   coveredTopics: [],
+  board: { nodes: [], edges: [] },
   messages: [
     { role: 'AGENT', text: 'What are the main components?' },
     { role: 'USER', text: 'A gateway and a message service.' },
@@ -32,7 +33,7 @@ function allText(request: ReturnType<typeof buildInterviewerRequest>): string {
 
 describe('buildInterviewerRequest', () => {
   it('asks the interviewer with the answer schema', () => {
-    const request = buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint');
+    const request = buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint', 'The board is empty.');
 
     expect(request.purpose).toBe('interviewer');
     expect(request.schema).toBe(INTERVIEWER_ANSWER_SCHEMA);
@@ -40,7 +41,7 @@ describe('buildInterviewerRequest', () => {
   });
 
   it('contains the phase definition: name, goal, prompt part and criterion keys', () => {
-    const text = allText(buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint'));
+    const text = allText(buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint', 'The board is empty.'));
 
     expect(text).toContain(SYSTEM_DESIGN_PHASE.name);
     expect(text).toContain(SYSTEM_DESIGN_PHASE.goal);
@@ -49,7 +50,7 @@ describe('buildInterviewerRequest', () => {
   });
 
   it('contains the task with its hidden notes, the level and the language', () => {
-    const text = allText(buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint'));
+    const text = allText(buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint', 'The board is empty.'));
 
     expect(text).toContain('Team chat');
     expect(text).toContain('Design a chat for companies.');
@@ -60,13 +61,13 @@ describe('buildInterviewerRequest', () => {
   });
 
   it('asks for Polish when the session language is PL', () => {
-    const text = allText(buildInterviewerRequest({ ...turn, language: 'PL' }, SYSTEM_DESIGN_PHASE, 'hint'));
+    const text = allText(buildInterviewerRequest({ ...turn, language: 'PL' }, SYSTEM_DESIGN_PHASE, 'hint', 'The board is empty.'));
 
     expect(text).toContain('Speak Polish');
   });
 
   it('contains the conversation in order and the plan hint at the end', () => {
-    const request = buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'Ask about scaling.');
+    const request = buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'Ask about scaling.', 'The board is empty.');
     const last = request.messages[request.messages.length - 1]?.content ?? '';
 
     expect(last).toMatch(/Interviewer: What are the main components\?\s+User: A gateway and a message service\./);
@@ -74,8 +75,16 @@ describe('buildInterviewerRequest', () => {
   });
 
   it('asks for no live notes when live notes are off', () => {
-    const text = allText(buildInterviewerRequest({ ...turn, liveNotes: false }, SYSTEM_DESIGN_PHASE, 'hint'));
+    const text = allText(buildInterviewerRequest({ ...turn, liveNotes: false }, SYSTEM_DESIGN_PHASE, 'hint', 'The board is empty.'));
 
     expect(text).toContain('Return an empty notes list');
+  });
+
+  it('contains the current board as text before the conversation (spec 005/R8)', () => {
+    const boardText = 'Elements by type:\n- service: "API"\nChanges since your last turn:\n- added service "API"';
+    const request = buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint', boardText);
+    const last = request.messages[request.messages.length - 1]?.content ?? '';
+
+    expect(last).toContain(`Current board of the candidate:\n${boardText}\n\nConversation so far:`);
   });
 });

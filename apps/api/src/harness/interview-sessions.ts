@@ -1,5 +1,6 @@
 import type { Language, Level, MessageRole, SessionStatus } from '../generated/prisma/client';
 import type { ObservationView, RequirementView } from '../sessions/requirement-views';
+import type { Board } from '../sessions/board';
 import type { MessageView } from '../sessions/session-views';
 import type { InterviewerNote } from './interviewer';
 import type { PlannedRequirement } from './requirement-release';
@@ -22,6 +23,8 @@ export interface TurnData {
   requirements: PlannedRequirement[];
   /** Expected topics the interviewer reported as covered in earlier turns (spec 005/R6). */
   coveredTopics: string[];
+  /** The current board of the current phase, from the live state. */
+  board: Board;
   /** The conversation so far, oldest first. */
   messages: { role: MessageRole; text: string }[];
 }

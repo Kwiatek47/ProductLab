@@ -12,7 +12,8 @@ export type SessionEvent =
   | { type: 'agent:thinking'; payload: { active: boolean } }
   | { type: 'session:status'; payload: { status: SessionStatus } }
   | { type: 'requirement:new'; payload: RequirementView }
-  | { type: 'observation:new'; payload: ObservationView };
+  | { type: 'observation:new'; payload: ObservationView }
+  | { type: 'timer:warning'; payload: { secondsLeft: number } };
 
 export type SessionEventListener = (sessionId: string, event: SessionEvent) => void;
 

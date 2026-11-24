@@ -1,7 +1,7 @@
 import { PhaseDefinition } from '../catalog/definitions';
 
-/** Why the agent takes a turn. T06 adds the board change, T07 the timers. */
-export type TurnTrigger = 'start' | 'user-message';
+/** Why the agent takes a turn. T07 adds the timers. */
+export type TurnTrigger = 'start' | 'user-message' | 'board-change';
 
 export interface PlanInput {
   trigger: TurnTrigger;
@@ -22,10 +22,11 @@ export interface PlanInput {
  * to give in this turn or the expected topics not covered yet.
  */
 export function interviewHint(input: PlanInput): string {
+  // A turn that gives a new requirement must speak, also on a board change (spec 005/R11).
   const task =
-    input.trigger === 'start'
-      ? 'This is the first turn. Greet the user in one short sentence and ask the first question about the task.'
-      : 'React to the last user message. Ask one follow-up question.';
+    input.trigger === 'board-change' && input.newRequirement
+      ? 'The user changed the board and sent no message since your last turn. Comment on the change in one short sentence.'
+      : turnTasks[input.trigger];
   const phaseMinutes = minutesLeft(input.now, input.phaseEndsAt);
   const phaseTime =
     phaseMinutes > 0 ? `${phaseMinutes} minutes left in the phase.` : 'The phase time is up.';
@@ -43,6 +44,13 @@ function focus(input: PlanInput): string {
     ? `Topics not covered yet: ${input.uncoveredTopics.join('; ')}. When it fits, steer the conversation toward one of them.`
     : 'All expected topics are covered. Ask deeper questions about the solution.';
 }
+
+const turnTasks: Record<TurnTrigger, string> = {
+  start: 'This is the first turn. Greet the user in one short sentence and ask the first question about the task.',
+  'user-message': 'React to the last user message. Ask one follow-up question.',
+  'board-change':
+    'The user changed the board and sent no message since your last turn. If a change is worth a question, ask one short question about it. If not, return an empty "say".',
+};
 
 function minutesLeft(now: number, until: number): number {
   return Math.max(0, Math.ceil((until - now) / 60_000));

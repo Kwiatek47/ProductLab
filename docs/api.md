@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update` and `session:end` with `message:new`, `agent:thinking`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -55,6 +55,8 @@ Login cookie (spec 001/R4):
 Bodies:
 - `POST /api/auth/register` takes `{ email, password, displayName }`. Email is a valid email, stored in lower case. Password has 8 to 72 characters. Display name has 1 to 40 characters and is not only spaces.
 - `POST /api/auth/login` takes `{ email, password }`.
+- `PUT /api/users/me` takes `{ displayName, defaultLanguage }` (spec 001/R8). Both fields are required. Display name has the register rules. `defaultLanguage` is `PL` or `EN`; another value gives 400 with the message `must be PL or EN`. The response 200 is the user, as in `GET /api/auth/me`.
+- `DELETE /api/users/me` (spec 001/R9, R12) deletes the user and, in cascade, all their sessions and everything below them. Then it stops their live sessions, deletes their Redis entries (`live-session:<id>` and `live-board:<id>`) and ends all their login sessions, which closes their WebSocket connections (`disconnect` with `io server disconnect`). The response 204 clears the cookie with `Max-Age=0`. The only user with the role `ADMIN` gets 409 with message `The only admin cannot delete the account`, and nothing is deleted.
 - Register (201), login (200) and `GET /api/auth/me` (200) return the user: `{ id, email, displayName, role, defaultLanguage }`. `role` is `USER` or `ADMIN`, `defaultLanguage` is `PL` or `EN`.
 - Login with a wrong email or a wrong password returns the same 401: message `Wrong email or password`.
 - A protected endpoint without a valid login session returns 401 with message `Login required`.
@@ -68,7 +70,7 @@ Bodies:
 | Method | Path | What it does | Codes |
 |---|---|---|---|
 | GET | `/api/modes` | Modes with phases and levels, for the session form. No login needed. | 200 |
-| GET | `/api/tasks/available` | Active tasks for the logged-in user, filters `mode`, `level`, `status` (`NEW`, `TRIED`, `SOLVED`). Each item: id, title, text, modes, level, own status, best score. No hidden notes. | 200, 401 |
+| GET | `/api/tasks/available` | Active tasks for the logged-in user, filters `mode`, `level`, `status` (`NEW`, `TRIED`, `SOLVED`). Each item: id, number, title, text, modes, level, own status, best score. No hidden notes. | 200, 400, 401 |
 | GET | `/api/tasks` | Task list, filters `mode`, `level`, `archived` | 200, 401, 403 |
 | POST | `/api/tasks` | Create a task | 201, 400, 401, 403 |
 | PUT | `/api/tasks/:id` | Update a task | 200, 400, 401, 403, 404 |
@@ -91,14 +93,30 @@ Bodies:
 }
 ```
 
+`GET /api/tasks/available` (spec 002/R5):
+- Query: `mode` (a mode key), `level`, `status` (`NEW`, `TRIED` or `SOLVED`), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). All optional. An unknown value or field gives 400 with one `details` entry per bad field.
+- Response 200: `{ items, total, page, limit }`, ordered by task number. Item: `{ id, number, title, text, modes, level, status, bestScore }`.
+- `status` is the user's own status: `NEW` (no session on the task), `TRIED` (sessions, none `COMPLETED`), `SOLVED` (at least one `COMPLETED`). `bestScore` is the highest overall score of the user's sessions on the task, or null. Until evaluations exist (T12) it is always null.
+- Archived tasks are not listed. Hidden notes are never in the response.
+
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
+
+Admin task catalog (spec 002/R3, R6, R7):
+- A logged-in user without the `ADMIN` role gets 403 with message `Role ADMIN required`. The role check runs before the body is validated and before the task is looked up.
+- Admin task item: `{ id, number, title, text, modes, level, expectedTopics, plannedRequirements, archived, createdAt, updatedAt, sessionCount, averageScore }`. `averageScore` is the average overall score of the task's sessions, or null. It is always null until results exist (T12).
+- `GET /api/tasks` query: `mode` (a mode key), `level`, `archived` (`true` or `false`; without it the list has both), `search` (part of the title, any letter case, up to 120 characters), `page` (default 1), `limit` (1 to 100, default 20). Response: `{ items, total, page, limit }`, items ordered by `number`. An unknown query parameter gives 400.
+- `POST /api/tasks` body: `{ title, text, modes, level, expectedTopics, plannedRequirements }`. `title` has 3 to 120 characters, `text` 10 to 2000, neither only spaces. `modes` has 1 or more different mode keys from `GET /api/modes`. `expectedTopics` has 1 to 10 items of 1 to 100 characters. `plannedRequirements` has 3 to 4 items of 10 to 300 characters. Response 201: the admin task item.
+- `PUT /api/tasks/:id` body: any of the `POST` fields with the same rules, plus `archived` (boolean). A field that is sent must be valid; `null` is not allowed. `{ "archived": false }` restores an archived task. Response 200: the admin task item.
+- `DELETE /api/tasks/:id` sets `archived` to true. The task stays in the database, and old sessions keep it. An archived task is never drawn for a session and is not in `GET /api/tasks/available`.
+- A 400 has one `details` entry per bad field. Unknown task id: 404 with message `Task not found`.
+- The first admin: the seed gives the `ADMIN` role to the registered user whose email is in the environment variable `ADMIN_EMAIL` (spec 002/R10). No endpoint does this. Docker runs the seed at every `api` start, so it gives the role again after each restart while `ADMIN_EMAIL` is set. Remove the variable once the first admin exists.
 
 ### Sessions and results
 
 | Method | Path | What it does | Codes |
 |---|---|---|---|
 | POST | `/api/sessions` | Create a session: mode, level, language, live notes on or off, optional `taskId`. Without `taskId` the system picks a random task. | 201, 400 task does not support the mode, 401, 404 task not found or archived, 409 active session exists |
-| GET | `/api/sessions` | Own session history, filter `status` | 200, 401 |
+| GET | `/api/sessions` | Own session history, filter `status` | 200, 400, 401 |
 | GET | `/api/sessions/:id` | Details: task, phases, boards, conversation, requirements, live notes | 200, 401, 404 |
 | DELETE | `/api/sessions/:id` | Delete a session from the history | 204, 401, 404, 409 session in progress |
 | GET | `/api/sessions/:id/evaluation` | Session result | 200, 401, 404 no result |
@@ -108,11 +126,16 @@ All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` r
 A session of another user returns 404, not 403. Nobody can check whether a session id exists.
 
 `POST /api/sessions` (spec 003):
-- Body: `{ mode, level, language?, liveNotes?, taskId? }`. `mode` is a mode key from `GET /api/modes`, `level` is `JUNIOR`, `MID` or `SENIOR`, `language` is `PL` or `EN` (default: the user's `defaultLanguage`), `liveNotes` is a boolean (default `true`). `taskId` comes with T09; until then it is an unknown field (400).
+- Body: `{ mode, level, language?, liveNotes?, taskId? }`. `mode` is a mode key from `GET /api/modes`, `level` is `JUNIOR`, `MID` or `SENIOR`, `language` is `PL` or `EN` (default: the user's `defaultLanguage`), `liveNotes` is a boolean (default `true`). `taskId` is the id (a UUID) of a task from `GET /api/tasks/available`.
+- With `taskId` (spec 003/R2): the task must be active (else 404 `Task not found`) and support the mode (else 400 `The task does not support this mode`). The session level is the task level; the `level` in the body is still required but not used. A `taskId` that is not a UUID gives 400 with a `details` entry.
 - Response 201, the session summary: `{ id, status, mode, level, language, liveNotes, definitionVersion, createdAt, task: { id, number, title, text }, phases: [{ id, order, key, name, timeLimitSeconds, status }], totalSeconds }`. The task never has hidden notes. Phase `status` is `PENDING`, `ACTIVE` or `DONE`.
-- 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`.
+- 409 when the user has a `CREATED` or `IN_PROGRESS` session. The error body adds `activeSessionId`. This check comes before the task check.
 - 404 with message `no task` when no active task matches the mode and level.
 - The new session gets 1 or 2 of the task's planned requirements, picked at random and not released yet (spec 003/R4). The response does not show them.
+
+`GET /api/sessions` (spec 008/R1; the home page uses `?status=CREATED,IN_PROGRESS` for the active session banner, spec 003/R5):
+- Query: `status` (optional, comma-separated list of session statuses), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
+- Response 200: `{ items, total, page, limit }`, newest first. Item: `{ id, status, mode, level, language, createdAt, task: { id, number, title }, overallScore }`. `overallScore` is null until evaluations exist (T12).
 
 `DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
 
@@ -147,18 +170,27 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 |---|---|---|
 | `session:join` | `{ sessionId }` | Joins the session. The acknowledgement data is the full state. Also used to resume after a page refresh or a reconnect. |
 | `session:start` | none | Starts the conversation. Only allowed in status `CREATED`. The acknowledgement data is the full state after the start. |
-| `board:update` | `phaseId`, `version`, `nodes`, `edges` | Full board state, sent 0.5 seconds after the last change. An older version is rejected. |
+| `board:update` | `{ phaseId, version, nodes, edges }` | Full board state of the current phase, sent 0.5 seconds after the last change. Only the next version is accepted. The acknowledgement data is `{ phaseId, version }`. |
 | `message:send` | `{ text }` (1 to 2000 characters, not only spaces) | Text message. Only allowed in `IN_PROGRESS`. The acknowledgement data is the stored message, the same as in `message:new`. |
 | `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
 | `voice:output` | `enabled` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. |
 | `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
-| `session:end` | none | The user ends the session |
+| `session:end` | none (a payload with fields gives `VALIDATION_FAILED`) | The user ends the session. Only allowed in `IN_PROGRESS`. The acknowledgement data is the full state after the end: status `EVALUATING`, or `ABANDONED` when the session has no user message and no board element. |
 
 The server detects silence and timers itself. The client does not send them.
 
-`session:start` and `message:send` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
+`session:start`, `message:send`, `board:update` and `session:end` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
 
-Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board`, `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (null until T14) and `agentThinking`.
+The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R17). The live boards are saved to PostgreSQL first. Both send `session:status` to every connection of the session. A running agent answer is then dropped.
+
+`board:update` (spec 004):
+- A node is `{ id, type, position: { x, y }, data: { text } }`. `type` is an element type of the phase palette (product.md, "Boards"). An edge is `{ id, source, target, label? }`. Other fields are rejected.
+- Limits: at most 100 nodes and 200 edges, ids of 1 to 100 characters, `text` and `label` of at most 200 characters, `version` an integer from 1. Node ids and edge ids are unique, and an edge joins two nodes of the board. A broken rule gives `VALIDATION_FAILED` and the board does not change.
+- The server accepts only the stored version plus 1. Any other version gives `STALE_BOARD_VERSION`; the client then joins again and takes the board from the state.
+- Only the current phase of an `IN_PROGRESS` session can change. Otherwise the answer is `INVALID_STATE`.
+- The server keeps the board in Redis and saves it to PostgreSQL 30 seconds after the first unsaved change. A change that is more than a move makes the agent take a turn 10 seconds after the last change (spec 005/R7). The server does not send the board to other connections.
+
+Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (null until T14) and `agentThinking`.
 
 ### Server to client
 
@@ -172,7 +204,7 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `requirement:new` | `id`, `text`, `phaseId` (phase in which it was released), `releasedAt` (ISO time) | New requirement for the list next to the board |
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |
 | `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
-| `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends |
+| `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends (`secondsLeft` is 300). Sent once. It is not sent again after a restart inside the last 5 minutes: the client also shows the warning from `deadlineAt`. |
 | `session:status` | `status` | Status change, for example `EVALUATING` or `COMPLETED` |
 | `error` | `code`, `message` | Error not linked to a specific client event |
 

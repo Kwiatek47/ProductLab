@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, and the first interview turns over WebSocket (session queue, interview plan with requirement release and covered topics, interviewer, live notes, `LlmClient`, event bus, live state in Redis). There is no board, clock or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief, the conversation, the "Nowe wymagania" list and the "Notatki na żywo" panel. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check, profile edit, account delete), the mode definitions and task seed, the first admin from `ADMIN_EMAIL` in the seed, the available task list with own status, a roles guard and the admin task catalog (`/api/tasks`), session create (random or chosen task), list and delete, the interview over WebSocket (session queue, interview plan with requirement release and covered topics, interviewer, live notes, `LlmClient`, event bus, live state in Redis), the System Design board (`board:update`, live boards in Redis, save to PostgreSQL every 30 seconds, board translator, board change trigger), and the session clock (warning, end by deadline or by the user, timers rebuilt at start). There is no evaluation yet. `apps/web` has the login page, React Router routes, a home page with the profile dialog, the active session banner and the tabs "Zadania" (task list, filters, task dialog) and "Szybki start", the admin panel with the task catalog (`/admin`, only for admins), and the session screen with the brief, the React Flow board, the conversation, the "Nowe wymagania" list, the "Notatki na żywo" panel, the clocks, the warning, the reconnect banner, the end dialog and a placeholder after the end. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -52,6 +52,7 @@ docs/         product, architecture, API, specs, plans
 | Realtime gateway | Entry | One Socket.IO connection per live session. Converts voice to text and agent text to voice through the voice client. |
 | Guards and pipes | Entry | Authentication, ownership and role checks, input validation, one error format. Used by REST and WebSocket. |
 | Auth and users | Domain | Register, login, logout, profile, account delete, roles. |
+| Account | Domain | `/api/users/me`: profile edit, and account delete across Auth and users, Sessions and Harness. Its own module because Auth imports Users. |
 | Catalog | Domain | Mode and phase definitions from code. Tasks from the database. Random task choice. |
 | Sessions | Domain | Session creation, status, ownership, history, delete. Reads and writes everything a session produces, including live state. |
 | Harness | Domain | Runs the live interview. See "Agent harness". |
@@ -72,6 +73,7 @@ docs/         product, architecture, API, specs, plans
 | Realtime gateway | Voice client | Recording to text, agent answer to audio |
 | Realtime gateway | Harness | Every event goes to the session queue |
 | Sessions | Catalog | Random task and phase list when a session is created |
+| Account | Auth and users, Sessions, Harness | Account delete: rows, login sessions, live state, running turns |
 | Harness | Catalog, Sessions, LLM client | Phase definition, state read and write, agent turn |
 | Harness | Evaluation | Start the evaluation after the session ends |
 | Evaluation | Sessions, Catalog, LLM client | Session data, criteria, evaluation call |
@@ -92,10 +94,11 @@ Principle: code controls the interview flow, the AI only talks. Evaluation is a 
 | Session queue | Code | Handles the events of one session one at a time. If a newer event arrives while the AI prepares an answer, the old answer is dropped. |
 | Board translator | Code | Turns the React Flow board into short text: elements by type, connections, unconnected elements, and a list of changes since the last turn. Moving or resizing an element is not a change. |
 | Interview plan | Code | Tracks the phase, the time, the topics already covered and the planned requirements. Decides when to release a planned requirement. Gives the interviewer one hint per turn. |
+| Session clock | Code | Holds the warning and deadline timers of each session in progress. Ends the session on the session queue, so a running answer is dropped. At the end, Sessions saves the live boards before the emptiness check and deletes the live state and the live boards, and the harness forgets the session. Account delete cancels the timers. Rebuilds the timers from the deadlines in Redis when the API starts. |
 | Interviewer | AI, 1 call per turn | Returns one structured answer: `say` (text for the user, may be empty), `notes` (live notes), `coveredTopics`, `requestPhaseChange`. Code and the user decide if the phase really changes. |
 | Evaluator | AI, 1 call per session | Runs after the session. Scores each criterion from the conversation and the boards. It does not see the live notes. Code calculates the overall score. |
 
-**Triggers.** A user message, a board change (grouped 10 seconds after the last change), silence (60 seconds) and the phase timer go to the session queue. The agent speaks on its own at most once every 20 seconds and never while the user is recording. The agent always answers a question from the user.
+**Triggers.** A user message, a board change (grouped 10 seconds after the last change), silence (60 seconds) and the phase timer go to the session queue. The agent speaks on its own at most once every 20 seconds and never while the user is recording. The agent always answers a question from the user. A board change that only moves elements starts no turn. When a newer event replaces the turn of a user message, the newer turn still answers the user. Delays use the injectable `Timers` (`src/common/timers.ts`), so tests move a fake clock instead of waiting.
 
 **Context of one turn.** Phase definition, task with hidden notes, current board as text with the list of changes, the conversation so far, boards of earlier phases as text, the interview plan hint, level and language. There is no separate phase summary call. Add one later only if the context becomes too long.
 
@@ -141,15 +144,16 @@ Transitions: `CREATED` to `IN_PROGRESS` to `EVALUATING` to `COMPLETED`. `EVALUAT
 | `CriterionScore` | Score of one criterion with justification. | Belongs to `Evaluation`. |
 
 - Modes, phases and criteria have no tables. They live in code. The database stores only their keys.
+- A task added by the seed has a `seedKey`. Admins can rename tasks, so the seed finds its tasks by this key, not by the title, and never adds a renamed or archived task again.
 - The board is one JSON document per `SessionPhase` (React Flow nodes and edges) with a version number. There is no board history in the core scope.
 
 ## Redis
 
 Redis has 4 roles:
-- Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again.
+- Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again. A set per user (`user-login-sessions:<userId>`) lists the ids of their login sessions, so account delete can end all of them. A login adds its id and drops ids that already expired; each authenticated request adds its id again.
 - Login rate limit: one sorted set of attempt times per client IP (`login-attempts:<ip>`), kept for 60 seconds. A Lua script checks and records an attempt in one step.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes.
-- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing. The expected topics covered so far are a separate set (`live-session-topics:<id>`). They are only a hint: if Redis loses them, the plan starts again from no covered topics.
+- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing. `live-session:<id>` holds the current phase and the deadlines. `live-board:<id>` is a hash with one field per phase id: `{ version, board }`. A Lua script accepts a board only with the next version. The board has its own key, so board writes and the rest of the live state never overwrite each other. The expected topics covered so far are a separate set (`live-session-topics:<id>`). They are only a hint: if Redis loses them, the plan starts again from no covered topics. The session end removes `live-session:<id>`, `live-board:<id>` and `live-session-topics:<id>`. Account delete removes the same keys and cancels the pending board save, the pending own turn and the last board the harness saw.
 
 Redis and PostgreSQL never talk to each other directly. The API server moves data between them in 4 situations:
 
@@ -185,7 +189,7 @@ flowchart LR
 - `docker compose up --build` starts 4 containers: `web` (port 8080), `api` (port 3000), `postgres` (port 5432) and `redis` (port 6379).
 - `api` publishes port 3000 only on `127.0.0.1`. `api` trusts the last address in `X-Forwarded-For`, which nginx adds (Express `trust proxy` is 1). A client that reached `api` directly could set that header itself and avoid the login limit (spec 001/R10).
 - The browser talks only to `web`. nginx in `web` serves the frontend and forwards `/api` and `/socket.io` to `api`. One origin means the login cookie works without CORS.
-- `api` applies pending Prisma migrations when it starts, adds the missing seed tasks (`dist/seed.js`, safe to run many times), then starts the server. This is safe because the core runs one API instance.
+- `api` applies pending Prisma migrations when it starts, adds the missing seed tasks and gives the `ADMIN_EMAIL` user the `ADMIN` role (`dist/seed.js`, safe to run many times), then starts the server. This is safe because the core runs one API instance.
 - Health check: `GET /api/health` checks PostgreSQL and Redis. Docker Compose starts `web` only after `api` is healthy.
 - Both Dockerfiles use the repository root as the build context, because the pnpm workspace has one lockfile.
 - `docker-compose.yml` has default database passwords for local development. Every other environment must set them in `.env`.
@@ -245,6 +249,7 @@ The core runs one API instance. These interfaces allow a later change without to
 | `SpeechToText`, `TextToSpeech` | ElevenLabs | Other provider, mock in tests |
 | `SessionStateStore` | Redis | No change |
 | `EventQueue` | In process memory | Redis, for several API instances |
+| `Timers` (session clock, board save, own turns) | In process memory, session deadlines rebuilt from Redis at start | One owner per session, for several API instances |
 | `Cache` | Redis | No change |
 
 ## Open technical decisions

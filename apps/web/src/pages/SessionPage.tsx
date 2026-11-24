@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   api,
@@ -9,10 +9,14 @@ import {
   type SessionState,
   type SessionStatus,
 } from '../api';
+import { BoardPanel, type BoardUpdate } from '../components/BoardPanel';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
 import { LiveNotesPanel } from '../session/LiveNotesPanel';
 import { RequirementsList } from '../session/RequirementsList';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
+import { isWarning, useSessionTime } from '../session-time';
+import { EndSessionDialog } from './EndSessionDialog';
+import { SessionClocks } from './SessionClocks';
 
 type View =
   | { kind: 'loading' }
@@ -23,16 +27,21 @@ type View =
 const MAX_MESSAGE_LENGTH = 2000;
 
 /**
- * Session screen, artboard "3. Sesja". Brief before the start (state 1.1)
- * and the conversation after "Zaczynamy" (state 1.2), with the requirements
- * list and the live notes panel (state 2.1). The board (T06), clocks and
- * end (T07) come later.
+ * Session screen, artboard "3. Sesja". Brief before the start (state 1.1),
+ * then the board and the conversation (state 1.2), the requirements list
+ * and the live notes panel (2.1), the clocks, the warning (2.5), the lost
+ * connection (2.4) and the end (3.1). The result (T12) comes later.
  */
 export function SessionPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const [view, setView] = useState<View>({ kind: 'loading' });
   const socketRef = useRef<SessionSocket | null>(null);
+  /** False while the connection is lost (state 2.4): actions are disabled. */
+  const [connected, setConnected] = useState(true);
+  /** True after `timer:warning` (state 2.5). */
+  const [warned, setWarned] = useState(false);
+  const [confirmingEnd, setConfirmingEnd] = useState(false);
 
   useEffect(() => {
     const socket = openSessionSocket();
@@ -45,21 +54,12 @@ export function SessionPage() {
     const join = () => {
       socket
         .request<SessionState>('session:join', { sessionId: id })
-        .then((state) =>
+        .then((state) => {
+          setConnected(true);
           setView((current) =>
-            current.kind === 'ready'
-              ? {
-                  kind: 'ready',
-                  state: {
-                    ...state,
-                    messages: mergeItems(state.messages, current.state.messages),
-                    requirements: mergeItems(state.requirements, current.state.requirements),
-                    observations: mergeItems(state.observations, current.state.observations),
-                  },
-                }
-              : { kind: 'ready', state },
-          ),
-        )
+            current.kind === 'ready' ? { kind: 'ready', state: keepShownItems(state, current.state) } : { kind: 'ready', state },
+          );
+        })
         .catch((error: unknown) =>
           setView({ kind: error instanceof SocketError && error.code === 'NOT_FOUND' ? 'not-found' : 'error' }),
         );
@@ -82,6 +82,8 @@ export function SessionPage() {
         update((state) => ({ ...state, agentThinking: active })),
       ),
       socket.on<{ status: SessionStatus }>('session:status', ({ status }) => update((state) => ({ ...state, status }))),
+      socket.on('disconnect', () => setConnected(false)),
+      socket.on('timer:warning', () => setWarned(true)),
     ];
     return () => {
       unsubscribe.forEach((stop) => stop());
@@ -107,10 +109,38 @@ export function SessionPage() {
     const socket = socketRef.current;
     return socket ? socket.request<T>(event, payload) : Promise.reject(new Error('No connection'));
   };
+  // The phase the user works on: the active one, else the last started one.
+  const boardPhase =
+    state.phases.find((phase) => phase.status === 'ACTIVE') ??
+    [...state.phases].reverse().find((phase) => phase.startedAt !== null) ??
+    state.phases[0];
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
-      <SessionHeader state={state} />
+      <SessionHeader
+        state={state}
+        warned={warned}
+        canEnd={connected && state.status === 'IN_PROGRESS'}
+        onEnd={() => setConfirmingEnd(true)}
+      />
+      {state.status === 'IN_PROGRESS' && (
+        <StatusBanners state={state} warned={warned} connected={connected} />
+      )}
+      {confirmingEnd && state.status === 'IN_PROGRESS' && (
+        <EndSessionDialog
+          connected={connected}
+          onCancel={() => setConfirmingEnd(false)}
+          onConfirm={async () => {
+            const ended = await request<SessionState>('session:end');
+            setConfirmingEnd(false);
+            setView((current) =>
+              current.kind === 'ready'
+                ? { kind: 'ready', state: keepShownItems(ended, current.state) }
+                : current,
+            );
+          }}
+        />
+      )}
       {state.status === 'CREATED' ? (
         <Brief
           state={state}
@@ -126,26 +156,52 @@ export function SessionPage() {
               return {
                 kind: 'ready',
                 state: {
-                  ...started,
-                  messages: mergeItems(started.messages, current.state.messages),
-                  requirements: mergeItems(started.requirements, current.state.requirements),
-                  observations: mergeItems(started.observations, current.state.observations),
+                  ...keepShownItems(started, current.state),
                   agentThinking: current.state.agentThinking || started.agentThinking,
                 },
               };
             });
           }}
         />
+      ) : state.status !== 'IN_PROGRESS' ? (
+        <EndedPlaceholder status={state.status}>
+          {boardPhase && (
+            <BoardPanel
+              key={boardPhase.id}
+              phase={boardPhase}
+              readOnly
+              send={() => Promise.reject(new Error('The session ended'))}
+              reload={() => Promise.resolve(undefined)}
+            />
+          )}
+        </EndedPlaceholder>
       ) : (
-        <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[1fr_380px]">
+        <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
           <div className="flex min-w-0 flex-col gap-4">
-            <BoardPlaceholder />
+            {boardPhase && (
+              <BoardPanel
+                // A new phase gets a new board component with its own version.
+                key={boardPhase.id}
+                phase={boardPhase}
+                // While the connection is lost the board is read only (state 2.4).
+                readOnly={!connected || state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
+                send={(update: BoardUpdate) => request('board:update', update)}
+                reload={async () => {
+                  const fresh = await request<SessionState>('session:join', { sessionId: id });
+                  setView((current) =>
+                    current.kind === 'ready' ? { kind: 'ready', state: keepShownItems(fresh, current.state) } : current,
+                  );
+                  return fresh.phases.find((phase) => phase.id === boardPhase.id);
+                }}
+              />
+            )}
             <RequirementsList requirements={state.requirements} phases={state.phases} startedAt={state.startedAt} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
             {state.liveNotes && <LiveNotesPanel observations={state.observations} />}
             <Conversation
               state={state}
+              disabled={!connected || state.agentThinking}
               onSend={async (text) => {
                 const message = await request<MessageView>('message:send', { text });
                 setView((current) =>
@@ -162,7 +218,14 @@ export function SessionPage() {
   );
 }
 
-function SessionHeader({ state }: { state: SessionState }) {
+interface SessionHeaderProps {
+  state: SessionState;
+  warned: boolean;
+  canEnd: boolean;
+  onEnd: () => void;
+}
+
+function SessionHeader({ state, warned, canEnd, onEnd }: SessionHeaderProps) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
       <div className="min-w-0">
@@ -188,6 +251,19 @@ function SessionHeader({ state }: { state: SessionState }) {
           </li>
         ))}
       </ol>
+      {state.status === 'IN_PROGRESS' && (
+        <div className="flex items-center gap-4">
+          <SessionClocks state={state} warned={warned} />
+          <button
+            type="button"
+            disabled={!canEnd}
+            onClick={onEnd}
+            className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+          >
+            Zakończ
+          </button>
+        </div>
+      )}
     </header>
   );
 }
@@ -263,28 +339,66 @@ function Brief({ state, onBack, onStart }: BriefProps) {
   );
 }
 
-/** Place of the board until T06. State 1.2 shows an empty board with a hint. */
-function BoardPlaceholder() {
+interface StatusBannersProps {
+  state: SessionState;
+  warned: boolean;
+  connected: boolean;
+}
+
+/** The lost connection (state 2.4) and the last 5 minutes (state 2.5). */
+function StatusBanners({ state, warned, connected }: StatusBannersProps) {
+  const { sessionSecondsLeft } = useSessionTime(state);
   return (
-    <section
-      aria-label="Tablica"
-      className="flex min-h-64 items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white p-6 text-center text-slate-500"
-    >
-      <p>
-        Tutaj będzie Twoja tablica.
-        <br />
-        Agent nigdy jej nie edytuje.
-      </p>
-    </section>
+    <>
+      {!connected && (
+        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800 sm:px-6">
+          Utracono połączenie. Łączymy ponownie… Zegar sesji biegnie dalej.
+        </p>
+      )}
+      {isWarning(sessionSecondsLeft, warned) && (
+        <p role="alert" className="border-b border-orange-200 bg-orange-50 px-4 py-2 text-sm text-orange-800 sm:px-6">
+          Ostatnie 5 minut sesji. Zadbaj o podsumowanie swojego rozwiązania.
+        </p>
+      )}
+    </>
+  );
+}
+
+interface EndedPlaceholderProps {
+  status: SessionStatus;
+  /** The read-only board of the session (spec 004/R8). */
+  children?: ReactNode;
+}
+
+/** After the end, until T12 adds the result states. */
+function EndedPlaceholder({ status, children }: EndedPlaceholderProps) {
+  const abandoned = status === 'ABANDONED';
+  return (
+    <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 p-4 sm:p-6">
+      <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h1 className="text-2xl font-bold">{abandoned ? 'Sesja zakończona bez oceny' : 'Sesja zakończona'}</h1>
+        <p className="mt-3 text-slate-700">
+          {abandoned
+            ? 'W sesji nie było żadnej wiadomości ani elementu na tablicy, więc nie dostała oceny.'
+            : 'Oceniamy Twoją sesję. Wynik pojawi się tutaj.'}
+        </p>
+        <Link to="/" className="mt-4 inline-block font-medium text-indigo-700 underline">
+          Wróć do strony głównej
+        </Link>
+      </section>
+      {children}
+    </main>
   );
 }
 
 interface ConversationProps {
   state: SessionState;
+  /** True while the agent thinks (state 2.5) or the connection is lost (state 2.4). */
+  disabled: boolean;
   onSend: (text: string) => Promise<void>;
 }
 
-function Conversation({ state, onSend }: ConversationProps) {
+function Conversation({ state, disabled, onSend }: ConversationProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -297,7 +411,7 @@ function Conversation({ state, onSend }: ConversationProps) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = text.trim();
-    if (!value || sending) return;
+    if (!value || sending || disabled) return;
     setSending(true);
     setError('');
     onSend(value)
@@ -363,7 +477,7 @@ function Conversation({ state, onSend }: ConversationProps) {
         <div className="mt-2 flex justify-end">
           <button
             type="submit"
-            disabled={!text.trim() || sending}
+            disabled={!text.trim() || sending || disabled}
             className="rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             Wyślij
@@ -389,4 +503,14 @@ function withItem<T extends { id: string }>(items: T[], item: T): T[] {
 
 function mergeItems<T extends { id: string }>(first: T[], second: T[]): T[] {
   return second.reduce(withItem, first);
+}
+
+/** A fresh state from an acknowledgement, with the messages, requirements and notes already shown. */
+function keepShownItems(fresh: SessionState, shown: SessionState): SessionState {
+  return {
+    ...fresh,
+    messages: mergeItems(fresh.messages, shown.messages),
+    requirements: mergeItems(fresh.requirements, shown.requirements),
+    observations: mergeItems(fresh.observations, shown.observations),
+  };
 }

@@ -79,6 +79,9 @@ model Task {
   /// Hidden note for the interviewer: 3 to 4 planned new requirements. Never sent to a user.
   plannedRequirements String[]
   archived            Boolean   @default(false)
+  /// Set only on tasks added by the seed: the seed title it came from. Admins can rename a task,
+  /// so the seed recognises its tasks by this key and never adds a renamed one again.
+  seedKey             String?   @unique
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
   sessions            Session[]

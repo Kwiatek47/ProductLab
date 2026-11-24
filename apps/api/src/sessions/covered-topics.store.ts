@@ -11,6 +11,8 @@ import { REDIS } from '../redis/redis.module';
 export abstract class CoveredTopicsStore {
   abstract add(sessionId: string, topics: readonly string[]): Promise<void>;
   abstract get(sessionId: string): Promise<string[]>;
+  /** Called when the session ends or is deleted. */
+  abstract delete(sessionId: string): Promise<void>;
 }
 
 /** Only a cleanup limit, like the live session state: no session lasts this long. */
@@ -30,6 +32,10 @@ export class RedisCoveredTopicsStore extends CoveredTopicsStore {
 
   async get(sessionId: string): Promise<string[]> {
     return (await this.redis.smembers(coveredTopicsKey(sessionId))).sort();
+  }
+
+  async delete(sessionId: string): Promise<void> {
+    await this.redis.del(coveredTopicsKey(sessionId));
   }
 }
 
