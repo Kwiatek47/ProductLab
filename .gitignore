@@ -5,3 +5,10 @@ CLAUDE.local.md
 # Sekrety
 .env
 .env.local
+
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+apps/api/src/generated/
+*.tsbuildinfo

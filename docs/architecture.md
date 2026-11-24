@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-23: the repository has no application code yet. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: `apps/api` and `apps/web` are skeletons with a health check, and CI/CD works. No product feature exists yet. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -18,15 +18,18 @@ Status on 2026-11-23: the repository has no application code yet. Sections marke
 | Frontend build | Vite (added 2026-11-23, needed to build React) |
 | Package manager | pnpm with workspaces, no extra monorepo tool |
 | Tests | Jest for `api`, Vitest for `web` |
+| Runtime | Node.js 24 (`.nvmrc`), TypeScript 6 |
+| Static files in Docker | nginx in the `web` image (added 2026-11-24, serves the built frontend and forwards `/api` and `/socket.io` to `api`) |
 
 Do not add technology outside this table without the author's approval. The stack is part of the registered project topic.
 
-## Repository layout (plan)
+## Repository layout
 
 ```
 apps/
   web/        frontend: React, React Flow, Tailwind CSS
   api/        backend: NestJS, Socket.IO, Prisma
+docker-compose.yml   the whole app: web, api, PostgreSQL, Redis
 docs/         product, architecture, API, specs, plans
 .claude/      Claude Code configuration
 .github/      GitHub Actions workflows
@@ -166,13 +169,35 @@ Redis and PostgreSQL never talk to each other directly. The API server moves dat
 7. Messages and live notes go to PostgreSQL immediately. The board goes to PostgreSQL as described in "Redis".
 8. After the session, the evaluation runs in the background and saves the result in PostgreSQL.
 
+## Docker
+
+- `docker compose up --build` starts 4 containers: `web` (port 8080), `api` (port 3000), `postgres` (port 5432) and `redis` (port 6379).
+- The browser talks only to `web`. nginx in `web` serves the frontend and forwards `/api` and `/socket.io` to `api`. One origin means the login cookie works without CORS.
+- `api` applies pending Prisma migrations when it starts, then starts the server. This is safe because the core runs one API instance.
+- Health check: `GET /api/health` checks PostgreSQL and Redis. Docker Compose starts `web` only after `api` is healthy.
+- Both Dockerfiles use the repository root as the build context, because the pnpm workspace has one lockfile.
+- `docker-compose.yml` has default database passwords for local development. Every other environment must set them in `.env`.
+
 ## CI/CD
 
-- CI runs on GitHub Actions on every push and pull request: lint, typecheck, tests and Docker image build.
-- Integration tests use real PostgreSQL and Redis as service containers in GitHub Actions.
-- CD runs on every change to `main`: the Docker images are pushed to GitHub Container Registry.
-- The deploy step is added after the deployment target is chosen.
+One workflow: `.github/workflows/ci-cd.yml`. It runs on every push and every pull request.
+
+| Job | What it checks | Runs when |
+|---|---|---|
+| `api` | Lint, typecheck, unit tests. Applies all migrations to an empty database and fails if `schema.prisma` has a change without a migration. Integration tests with real PostgreSQL and Redis (service containers). | Always |
+| `web` | Lint, typecheck, tests, production build. | Always |
+| `docker` | Builds both images. Starts the whole app with Docker Compose and calls `/` and `/api/health` through `web`. | Always |
+| `publish` | Builds both images again from the cache and pushes them to GitHub Container Registry. | Push to `main`, after the 3 jobs above pass |
+
+- Images: `ghcr.io/kwiatek47/productlab-api` and `ghcr.io/kwiatek47/productlab-web`. Tags: `latest` and `sha-<commit>`.
+- The `publish` job uses the built-in `GITHUB_TOKEN`. The repository needs no secrets.
+- A newer push to the same branch cancels the older run. Runs on `main` are never cancelled.
+- Decision on 2026-11-24: there is no deploy step yet. CD ends with the images in the registry. The deploy step is added after the deployment target is chosen.
 - Out of scope: Kubernetes and several environments.
+
+Notes for the `api` tooling:
+- NestJS 12 is published only as ES modules. `api` is compiled to CommonJS and loads NestJS with `require`, which Node.js 24 supports. Jest needs the `--experimental-vm-modules` flag for this. The `test` scripts set it.
+- Prisma 7 generates the client into `apps/api/src/generated/prisma` (not committed). `build` and `typecheck` run `prisma generate` first.
 
 ## Fixed rules
 
