@@ -88,7 +88,18 @@ export function SessionPage() {
           }}
           onStart={async () => {
             const started = await request<SessionState>('session:start');
-            setView({ kind: 'ready', state: { ...started, messages: mergeMessages(started.messages, state.messages) } });
+            // Events of the first turn can arrive before this acknowledgement: keep them.
+            setView((current) => {
+              if (current.kind !== 'ready') return { kind: 'ready', state: started };
+              return {
+                kind: 'ready',
+                state: {
+                  ...started,
+                  messages: mergeMessages(started.messages, current.state.messages),
+                  agentThinking: current.state.agentThinking || started.agentThinking,
+                },
+              };
+            });
           }}
         />
       ) : (

@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: CI/CD works. `apps/api` has the health check and accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check). `apps/web` has the login page and a home page placeholder. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, and the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis). There is no board, clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -183,7 +183,7 @@ flowchart LR
 
 - `docker compose up --build` starts 4 containers: `web` (port 8080), `api` (port 3000), `postgres` (port 5432) and `redis` (port 6379).
 - The browser talks only to `web`. nginx in `web` serves the frontend and forwards `/api` and `/socket.io` to `api`. One origin means the login cookie works without CORS.
-- `api` applies pending Prisma migrations when it starts, then starts the server. This is safe because the core runs one API instance.
+- `api` applies pending Prisma migrations when it starts, adds the missing seed tasks (`dist/seed.js`, safe to run many times), then starts the server. This is safe because the core runs one API instance.
 - Health check: `GET /api/health` checks PostgreSQL and Redis. Docker Compose starts `web` only after `api` is healthy.
 - Both Dockerfiles use the repository root as the build context, because the pnpm workspace has one lockfile.
 - `docker-compose.yml` has default database passwords for local development. Every other environment must set them in `.env`.
@@ -225,6 +225,7 @@ Notes for the `api` tooling:
 ## Fixed rules
 
 - OpenAI and ElevenLabs keys exist only in `api`. The browser never receives them.
+- Without `OPENAI_API_KEY`, `api` starts with an offline interviewer that always asks the same fixed question and logs a warning. With the key, `OPENAI_INTERVIEWER_MODEL` is required. Tests always use `FakeLlmClient`.
 - Only `api` talks to PostgreSQL and Redis.
 - Database access goes only through Prisma. Schema changes go only through Prisma migrations.
 - Secrets live in environment variables. The `.env` file is never committed. `.env.example` lists the variables without values.

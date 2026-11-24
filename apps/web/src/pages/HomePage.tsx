@@ -117,7 +117,7 @@ function QuickStart() {
           {LEVELS.map((value) => (
             <label
               key={value}
-              className={`cursor-pointer rounded-md border px-4 py-2 text-sm font-medium ${
+              className={`cursor-pointer rounded-md border px-4 py-2 text-sm font-medium focus-within:ring-2 focus-within:ring-indigo-500 ${
                 level === value ? 'border-indigo-600 bg-indigo-50 text-indigo-800' : 'border-slate-300 hover:bg-slate-50'
               }`}
             >

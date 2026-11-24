@@ -91,6 +91,9 @@ export const SEED_TASKS: readonly SeedTask[] = [
   },
 ];
 
+/** Any fixed number. It names the PostgreSQL advisory lock of the seed. */
+const seedLockId = 2002;
+
 /**
  * Adds the seed tasks that are missing. Running it again adds nothing.
  * Returns the number of tasks added.
@@ -109,6 +112,3 @@ export async function seedTasks(prisma: PrismaClient): Promise<number> {
     return added;
   });
 }
-
-/** Any fixed number. It names the PostgreSQL advisory lock of the seed. */
-const seedLockId = 2002;

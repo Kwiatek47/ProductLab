@@ -70,8 +70,8 @@ export class HarnessService {
         requireSay: true,
         signal,
       });
-      // A newer event arrived during the call: drop this answer (spec 005/R4).
-      if (!result || signal.aborted) return;
+      // Undefined: a newer event arrived during the call, so this answer is dropped (spec 005/R4).
+      if (!result) return;
       if (result.fallback) this.logger.warn(`Session ${sessionId}: the interviewer failed twice, fallback sent`);
 
       const message = await this.sessions.saveAgentMessage(sessionId, turn.phase.id, result.answer.say);

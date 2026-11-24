@@ -85,6 +85,21 @@ describe('SessionPage', () => {
     expect(screen.queryByRole('button', { name: 'Zaczynamy' })).not.toBeInTheDocument();
   });
 
+  it('keeps the first question and the thinking state that arrive before the start acknowledgement', async () => {
+    await openWithState();
+    socket.respond('session:start', () => {
+      socket.emitFromServer('agent:thinking', { active: true });
+      socket.emitFromServer('message:new', agentMessage('m1', 'Szybkie pytanie'));
+      return startedState;
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zaczynamy' }));
+    const conversation = await screen.findByRole('region', { name: 'Rozmowa' });
+
+    expect(within(conversation).getByText('Szybkie pytanie')).toBeInTheDocument();
+    expect(within(conversation).getByText('Agent myśli…')).toBeInTheDocument();
+  });
+
   it('sends a text message, shows it once and clears the field', async () => {
     await openWithState({ ...startedState, messages: [agentMessage('m1', 'Od czego zaczniesz?')] });
     const mine: MessageView = { id: 'm2', role: 'USER', source: 'TEXT', text: 'Od bazy danych.', createdAt: '' };
