@@ -1,3 +1,5 @@
+import type { Language } from '../generated/prisma/client';
+
 /** One message of an LLM conversation. */
 export interface LlmMessage {
   role: 'system' | 'user' | 'assistant';
@@ -11,6 +13,8 @@ export interface LlmMessage {
 export interface LlmRequest {
   /** Which model to use. The evaluator (T12) adds its own purpose. */
   purpose: 'interviewer';
+  /** Language of the session. The prompt names it too; the offline client needs it to pick its question. */
+  language: Language;
   messages: LlmMessage[];
   schemaName: string;
   /** JSON Schema of the answer. */

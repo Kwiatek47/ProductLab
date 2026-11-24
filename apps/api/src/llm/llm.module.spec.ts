@@ -19,8 +19,19 @@ describe('createLlmClient', () => {
 
     expect(client).toBeInstanceOf(OfflineLlmClient);
     const answer = JSON.parse(
-      await client.complete({ purpose: 'interviewer', messages: [], schemaName: 'x', schema: {} }),
+      await client.complete({ purpose: 'interviewer', language: 'PL', messages: [], schemaName: 'x', schema: {} }),
     ) as { say: string };
     expect(answer.say).toContain('Tryb offline');
+  });
+
+  it('asks the offline question in the language of the request (spec 005, A17)', async () => {
+    const client = createLlmClient({});
+
+    const answer = JSON.parse(
+      await client.complete({ purpose: 'interviewer', language: 'EN', messages: [], schemaName: 'x', schema: {} }),
+    ) as { say: string };
+    expect(answer.say).toBe(
+      'Offline mode: there is no OpenAI key. Please describe which components you will start with and why.',
+    );
   });
 });

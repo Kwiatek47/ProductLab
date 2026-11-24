@@ -3,6 +3,7 @@ import { OpenAiLlmClient } from './openai-llm.client';
 
 const request: LlmRequest = {
   purpose: 'interviewer',
+  language: 'PL',
   messages: [
     { role: 'system', content: 'You are an interviewer.' },
     { role: 'user', content: 'Hint' },
