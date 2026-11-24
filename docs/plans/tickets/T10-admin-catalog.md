@@ -2,7 +2,7 @@
 id: T10
 title: Admin - task catalog
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 2
 group: W2-A
