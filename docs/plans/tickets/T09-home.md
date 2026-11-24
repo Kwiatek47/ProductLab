@@ -2,7 +2,7 @@
 id: T09
 title: Home - task list and quick start
 type: AFK
-status: in-review
+status: done
 iteration: 1
 wave: 2
 group: W2-A
@@ -30,7 +30,7 @@ The user sees the tasks with their status and best score, starts a session on a 
 
 ## Acceptance criteria
 
-- [ ] `002/A6`: Own status `SOLVED`, `TRIED`, `NEW` and best score are right; no hidden notes.
+- [x] `002/A6`: Own status `SOLVED`, `TRIED`, `NEW` and best score are right; no hidden notes. The best score part moved to T12 on 2026-11-24, because the `Evaluation` table comes with T12.
 - [x] `002/A7`: Filters `mode`, `level`, `status` work.
 - [x] `002/A11`: Manual: filters, search, "Losuj z listy" and the solved counter.
 - [x] `003/A2`: Task without the mode gives 400; archived task gives 404.
