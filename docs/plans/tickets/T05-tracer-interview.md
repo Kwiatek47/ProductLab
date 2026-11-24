@@ -2,7 +2,7 @@
 id: T05
 title: Tracer bullet - first interview turn (System Design, text)
 type: AFK
-status: todo
+status: in-progress
 iteration: 1
 wave: 1
 group: W1-B

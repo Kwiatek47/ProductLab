@@ -19,6 +19,7 @@ Status on 2026-11-24: CI/CD works. `apps/api` has the health check and accounts 
 | Package manager | pnpm with workspaces, no extra monorepo tool |
 | Tests | Jest for `api`, Vitest for `web` |
 | Runtime | Node.js 24 (`.nvmrc`), TypeScript 6 |
+| Routing in `web` | React Router (approved by the author on 2026-11-24) |
 | Static files in Docker | nginx in the `web` image (approved by the author on 2026-11-24, serves the built frontend and forwards `/api` and `/socket.io` to `api`) |
 
 Do not add technology outside this table without the author's approval. The stack is part of the registered project topic.
@@ -258,3 +259,5 @@ The author decides these. Do not assume an answer. Record the decision in this f
 | 2026-11-24 | Login sessions in Redis live 7 days and are extended on each authenticated request. |
 | 2026-11-24 | Passwords are hashed with argon2. A password has 8 to 72 characters. |
 | 2026-11-24 | The login limit counts the client IP from `X-Forwarded-For` set by `web` (nginx). A value sent by the client is not trusted. |
+| 2026-11-24 | Libraries accepted by the author: `@node-rs/argon2` (password hashing), `class-validator` and `class-transformer` (input validation), `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io` and `socket.io-client` (WebSocket). |
+| 2026-11-24 | `web` uses React Router for URL routes. |
