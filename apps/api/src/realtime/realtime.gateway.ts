@@ -15,7 +15,7 @@ import { HarnessService } from '../harness/harness.service';
 import { SessionClock } from '../harness/session-clock';
 import type { MessageView, SessionState } from '../sessions/session-views';
 import { SessionsService } from '../sessions/sessions.service';
-import { JoinSessionDto, SendMessageDto, validatePayload } from './realtime.dto';
+import { JoinSessionDto, SendMessageDto, validateNoPayload, validatePayload } from './realtime.dto';
 import { Ack, acknowledge, WsError } from './ws-error';
 
 /** Data the gateway keeps on each socket. */
@@ -133,8 +133,9 @@ export class RealtimeGateway implements OnGatewayInit<Server>, OnGatewayConnecti
    * The acknowledgement data is the full state after the end.
    */
   @SubscribeMessage('session:end')
-  end(@ConnectedSocket() socket: AuthenticatedSocket): Promise<Ack<SessionState>> {
+  end(@ConnectedSocket() socket: AuthenticatedSocket, @MessageBody() payload: unknown): Promise<Ack<SessionState>> {
     return acknowledge(async () => {
+      validateNoPayload(payload);
       const sessionId = joinedSession(socket);
       const userId = socket.data.auth.user.id;
       const before = await this.sessions.getState(userId, sessionId);

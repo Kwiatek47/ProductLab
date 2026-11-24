@@ -18,6 +18,13 @@ export class SendMessageDto {
   text!: string;
 }
 
+/** Validates the payload of an event that has none: nothing or an empty object. Throws VALIDATION_FAILED. */
+export function validateNoPayload(payload: unknown): void {
+  if (payload === undefined || payload === null) return;
+  if (typeof payload === 'object' && !Array.isArray(payload) && Object.keys(payload).length === 0) return;
+  throw new WsError('VALIDATION_FAILED', 'This event has no payload');
+}
+
 /**
  * Validates a WebSocket payload with the same rules as REST: the DTO rules,
  * and unknown fields are rejected. Throws VALIDATION_FAILED.

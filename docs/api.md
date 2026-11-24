@@ -151,7 +151,7 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 | `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
 | `voice:output` | `enabled` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. |
 | `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
-| `session:end` | none | The user ends the session. Only allowed in `IN_PROGRESS`. The acknowledgement data is the full state after the end: status `EVALUATING`, or `ABANDONED` when the session has no user message and no board element. |
+| `session:end` | none (a payload with fields gives `VALIDATION_FAILED`) | The user ends the session. Only allowed in `IN_PROGRESS`. The acknowledgement data is the full state after the end: status `EVALUATING`, or `ABANDONED` when the session has no user message and no board element. |
 
 The server detects silence and timers itself. The client does not send them.
 

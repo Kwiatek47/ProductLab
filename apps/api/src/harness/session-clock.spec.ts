@@ -201,6 +201,46 @@ describe('SessionClock', () => {
     });
   });
 
+  it('rejects a user end that fails and keeps the deadline', async () => {
+    const endSession = session.endSession.bind(session);
+    session.endSession = () => Promise.reject(new Error('database down'));
+    sessionClock.track('s1', session.deadlineAt);
+
+    await expect(sessionClock.end('s1')).rejects.toThrow('database down');
+    session.endSession = endSession;
+    clock.advance(15 * MINUTE);
+    await settle();
+
+    expect(statuses()).toEqual(['EVALUATING']);
+  });
+
+  it('tries the end again 5 seconds after a failure at the deadline', async () => {
+    const endSession = session.endSession.bind(session);
+    session.endSession = () => Promise.reject(new Error('database down'));
+    sessionClock.track('s1', session.deadlineAt);
+    clock.advance(15 * MINUTE);
+    await settle();
+    session.endSession = endSession;
+
+    clock.advance(4_999);
+    await settle();
+    expect(statuses()).toEqual([]);
+    clock.advance(1);
+    await settle();
+
+    expect(statuses()).toEqual(['EVALUATING']);
+  });
+
+  it('cancel stops the timers of one session', async () => {
+    sessionClock.track('s1', session.deadlineAt);
+
+    sessionClock.cancel('s1');
+    clock.advance(15 * MINUTE);
+    await settle();
+
+    expect(events).toEqual([]);
+  });
+
   it('cancels all timers when the module stops', async () => {
     sessionClock.track('s1', session.deadlineAt);
 

@@ -1,12 +1,14 @@
 import { useState } from 'react';
 
 interface EndSessionDialogProps {
+  /** False while the connection is lost (state 2.4): the end cannot be sent. */
+  connected: boolean;
   onCancel: () => void;
   onConfirm: () => Promise<void>;
 }
 
 /** State 3.1 "Potwierdzenie końca" (spec 005/R16): the user confirms the end. */
-export function EndSessionDialog({ onCancel, onConfirm }: EndSessionDialogProps) {
+export function EndSessionDialog({ connected, onCancel, onConfirm }: EndSessionDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -49,7 +51,7 @@ export function EndSessionDialog({ onCancel, onConfirm }: EndSessionDialogProps)
           </button>
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || !connected}
             onClick={confirm}
             className="rounded-md bg-red-600 px-4 py-2 font-medium text-white hover:bg-red-700 disabled:opacity-50"
           >

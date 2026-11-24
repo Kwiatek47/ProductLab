@@ -1,4 +1,4 @@
-import { Injectable, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { Clock } from '../common/clock';
 import { Timers } from '../common/timers';
 import { EventBus } from '../events/event-bus';
@@ -9,6 +9,14 @@ import { SessionLifecycle } from './session-lifecycle';
 /** The warning comes this long before the session deadline (spec 005/R15). */
 export const WARNING_BEFORE_DEADLINE_MS = 5 * 60_000;
 
+/** When an end fails (for example a short database outage), the end runs again after this time. */
+export const END_RETRY_MS = 5_000;
+
+interface TrackedSession {
+  deadlineAt: number;
+  cancel: () => void;
+}
+
 /**
  * The hard session limit (spec 005/R15 to R18): the warning 5 minutes
  * before the deadline, and the end at the deadline or on the user's request.
@@ -17,8 +25,9 @@ export const WARNING_BEFORE_DEADLINE_MS = 5 * 60_000;
  */
 @Injectable()
 export class SessionClock implements OnApplicationBootstrap, OnModuleDestroy {
-  /** Cancels the timers of each tracked session. */
-  private readonly tracked = new Map<string, () => void>();
+  private readonly logger = new Logger(SessionClock.name);
+  private readonly tracked = new Map<string, TrackedSession>();
+  /** Ends that run now. Never rejects. */
   private readonly ending = new Set<Promise<void>>();
 
   constructor(
@@ -39,8 +48,7 @@ export class SessionClock implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Stops all timers and waits for the ends that already run. */
   async onModuleDestroy(): Promise<void> {
-    for (const cancel of this.tracked.values()) cancel();
-    this.tracked.clear();
+    for (const sessionId of [...this.tracked.keys()]) this.cancel(sessionId);
     await Promise.all(this.ending);
   }
 
@@ -49,7 +57,7 @@ export class SessionClock implements OnApplicationBootstrap, OnModuleDestroy {
    * already passed is skipped: the client shows the warning from the deadline.
    */
   track(sessionId: string, deadlineAt: number): void {
-    this.untrack(sessionId);
+    this.cancel(sessionId);
     const cancels: (() => void)[] = [];
     const warningAt = deadlineAt - WARNING_BEFORE_DEADLINE_MS;
     if (warningAt > this.clock.now()) {
@@ -60,30 +68,55 @@ export class SessionClock implements OnApplicationBootstrap, OnModuleDestroy {
         }),
       );
     }
-    cancels.push(this.timers.at(deadlineAt, () => void this.end(sessionId)));
-    this.tracked.set(sessionId, () => cancels.forEach((cancel) => cancel()));
+    cancels.push(
+      this.timers.at(deadlineAt, () => {
+        this.end(sessionId).catch((error: unknown) =>
+          this.logger.error(`Session ${sessionId} did not end at the deadline: ${errorText(error)}`),
+        );
+      }),
+    );
+    this.tracked.set(sessionId, { deadlineAt, cancel: () => cancels.forEach((cancel) => cancel()) });
+  }
+
+  /**
+   * Stops the timers of one session without ending it, for example when the
+   * session is deleted with the account.
+   */
+  cancel(sessionId: string): void {
+    this.tracked.get(sessionId)?.cancel();
+    this.tracked.delete(sessionId);
   }
 
   /**
    * Ends the session (spec 005/R16, R17) on the session queue, so a running
    * interviewer call is dropped. Emits `session:status` and starts the
    * evaluation for EVALUATING. Does nothing when the session already ended.
+   * Rejects when the end failed; the timers then try again (END_RETRY_MS).
    */
-  end(sessionId: string): Promise<void> {
-    this.untrack(sessionId);
+  async end(sessionId: string): Promise<void> {
+    const deadlineAt = this.tracked.get(sessionId)?.deadlineAt;
+    this.cancel(sessionId);
+    let failure: { error: unknown } | undefined;
     const ending = this.harness.interrupt(sessionId, async () => {
-      const status = await this.lifecycle.endSession(sessionId);
-      if (!status) return;
-      this.bus.publish(sessionId, { type: 'session:status', payload: { status } });
-      if (status === 'EVALUATING') this.evaluations.start(sessionId);
+      try {
+        const status = await this.lifecycle.endSession(sessionId);
+        if (!status) return;
+        this.bus.publish(sessionId, { type: 'session:status', payload: { status } });
+        if (status === 'EVALUATING') this.evaluations.start(sessionId);
+      } catch (error) {
+        failure = { error };
+      }
     });
     this.ending.add(ending);
-    void ending.finally(() => this.ending.delete(ending));
-    return ending;
+    await ending;
+    this.ending.delete(ending);
+    if (!failure) return;
+    // The session is still in progress: keep its hard limit.
+    if (deadlineAt !== undefined) this.track(sessionId, Math.max(deadlineAt, this.clock.now() + END_RETRY_MS));
+    throw failure.error;
   }
+}
 
-  private untrack(sessionId: string): void {
-    this.tracked.get(sessionId)?.();
-    this.tracked.delete(sessionId);
-  }
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }

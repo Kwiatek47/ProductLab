@@ -108,6 +108,7 @@ export function SessionPage() {
       )}
       {confirmingEnd && state.status === 'IN_PROGRESS' && (
         <EndSessionDialog
+          connected={connected}
           onCancel={() => setConfirmingEnd(false)}
           onConfirm={async () => {
             const ended = await request<SessionState>('session:end');

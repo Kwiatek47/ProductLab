@@ -216,6 +216,15 @@ describe('Session clock, end and resume', () => {
       expect(warnings).toEqual([]);
     });
 
+    it('gives VALIDATION_FAILED for a payload with fields, and the session continues', async () => {
+      const { socket, sessionId } = await startedSession(true);
+
+      const ack = await send(socket, 'session:end', { reason: 'bored' });
+
+      expect(ack.error?.code).toBe('VALIDATION_FAILED');
+      expect((await prisma.session.findUniqueOrThrow({ where: { id: sessionId } })).status).toBe('IN_PROGRESS');
+    });
+
     it('gives INVALID_STATE for a CREATED session and before session:join', async () => {
       const user = await registerUser(app);
       const sessionId = await createdSession(user);
@@ -260,6 +269,22 @@ describe('Session clock, end and resume', () => {
       await send(socket, 'session:join', { sessionId });
       const status = next(socket, 'session:status');
 
+      clock.advance(15 * MINUTE);
+
+      expect(await status).toEqual({ status: 'EVALUATING' });
+    });
+
+    it('starts with the PostgreSQL deadline when a session has no live state and no active phase', async () => {
+      const { user, sessionId } = await startedSession(true);
+      await app.get(SessionStateStore).delete(sessionId);
+      await prisma.sessionPhase.updateMany({ where: { sessionId }, data: { status: 'DONE' } });
+      await app.close();
+
+      app = await startApp();
+      prisma = app.get(PrismaService);
+      const socket = await connect(user);
+      await send(socket, 'session:join', { sessionId });
+      const status = next(socket, 'session:status');
       clock.advance(15 * MINUTE);
 
       expect(await status).toEqual({ status: 'EVALUATING' });

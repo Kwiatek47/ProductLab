@@ -132,6 +132,17 @@ describe('SessionPage clock and end', () => {
     expect(socket.sent.map((sent) => sent.event)).not.toContain('session:end');
   });
 
+  it('disables "Zakończ i oceń" while the connection is lost', async () => {
+    await openWithState();
+    fireEvent.click(await screen.findByRole('button', { name: 'Zakończ' }));
+
+    act(() => socket.emitFromServer('disconnect', 'transport close'));
+
+    expect(screen.getByRole('button', { name: 'Zakończ i oceń' })).toBeDisabled();
+    await act(() => socket.connect());
+    expect(screen.getByRole('button', { name: 'Zakończ i oceń' })).toBeEnabled();
+  });
+
   it('"Zakończ i oceń" ends the session and shows that the evaluation runs', async () => {
     await openWithState();
     socket.respond('session:end', () => ({ ...startedState, status: 'EVALUATING', endedAt: '2026-11-24T10:05:00.000Z' }));
