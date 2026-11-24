@@ -103,9 +103,9 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T04 done
+  class T01,T04,T11 done
   class T02,T03 hitl
-  class T05,T11 progress
+  class T05 progress
   class T06,T07,T08,T09,T10,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T23,T24,T25 blocked
 ```
 <!-- dag:mermaid:end -->
@@ -180,7 +180,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | [T08](tickets/T08-requirements-notes.md) | Planned requirements and live notes | 005/US3, 005/US4 | AFK | T05 | T14, T20 | 2 | W2-B | Blocked |
 | [T09](tickets/T09-home.md) | Home - task list and quick start | 002/US2, 003/US1, 003/US2, 003/US5 | AFK | T05 | T13, T18, T20, T21, T22 | 2 | W2-A | Blocked |
 | [T10](tickets/T10-admin-catalog.md) | Admin - task catalog | 002/US3 | AFK | T05 | T17, T21 | 2 | W2-A | Blocked |
-| [T11](tickets/T11-login-rate-limit.md) | Login rate limit | 001/US2 | AFK | T04 | T25 | 2 | W2-A | In Progress |
+| [T11](tickets/T11-login-rate-limit.md) | Login rate limit | 001/US2 | AFK | T04 | T25 | 2 | W2-A | Done |
 | [T12](tickets/T12-evaluation.md) | Evaluation and result view | 007/US1, 007/US2, 007/US4 | AFK | T06, T07 | T13, T16, T18, T24 | 3 | W3-A | Blocked |
 | [T13](tickets/T13-history.md) | Session history | 008/US1, 008/US2, 008/US3 | AFK | T09, T12 | T16, T22 | 4 | W4-A | Blocked |
 | [T14](tickets/T14-multi-phase.md) | Multi-phase modes and phase change | 005/US5, 004/US1 | AFK | T06, T07, T08 | T24 | 3 | W3-B | Blocked |
