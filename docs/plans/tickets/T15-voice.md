@@ -6,7 +6,7 @@ status: todo
 iteration: 2
 wave: 2
 group: W2-B
-blocked_by: [T02, T05]
+blocked_by: [T05]
 specs: ["006"]
 stories: ["006/US1", "006/US2", "006/US3"]
 integration: ""
@@ -43,7 +43,7 @@ The user holds "Mów" to answer by voice, the words appear as their message, and
 ## Test boundaries
 
 - Gateway through `socket.io-client` with fake voice clients.
-- Only the manual criteria use real ElevenLabs keys from T02.
+- Only the manual criteria use real ElevenLabs keys from T02. The author decided on 2026-11-24 that T15 does not wait for T02: code reads model names and keys from environment variables, tests use fakes, and the manual criteria stay open until T02 is done.
 
 ## Files and hotspots
 
