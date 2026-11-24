@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, notifyUnauthorized, type MessageView, type SessionState, type SessionStatus } from '../api';
+import { api, notifyUnauthorized, type AgentAudio, type MessageView, type SessionState, type SessionStatus } from '../api';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
+import { AgentVoice } from '../voice/agent-voice';
+import type { Recording } from '../voice/recorder';
+import { SpeakerSwitch } from '../voice/SpeakerSwitch';
+import { TalkButton } from '../voice/TalkButton';
 
 type View =
   | { kind: 'loading' }
@@ -22,10 +26,14 @@ export function SessionPage() {
   const navigate = useNavigate();
   const [view, setView] = useState<View>({ kind: 'loading' });
   const socketRef = useRef<SessionSocket | null>(null);
+  const [agentSpeaking, setAgentSpeaking] = useState(false);
+  const agentVoiceRef = useRef<AgentVoice | null>(null);
 
   useEffect(() => {
     const socket = openSessionSocket();
     socketRef.current = socket;
+    const agentVoice = new AgentVoice(true, setAgentSpeaking);
+    agentVoiceRef.current = agentVoice;
     const update = (change: (state: SessionState) => SessionState) =>
       setView((current) => (current.kind === 'ready' ? { kind: 'ready', state: change(current.state) } : current));
 
@@ -34,13 +42,14 @@ export function SessionPage() {
     const join = () => {
       socket
         .request<SessionState>('session:join', { sessionId: id })
-        .then((state) =>
+        .then((state) => {
+          agentVoice.setEnabled(state.voiceOutput);
           setView((current) =>
             current.kind === 'ready'
               ? { kind: 'ready', state: { ...state, messages: mergeMessages(state.messages, current.state.messages) } }
               : { kind: 'ready', state },
-          ),
-        )
+          );
+        })
         .catch((error: unknown) =>
           setView({ kind: error instanceof SocketError && error.code === 'NOT_FOUND' ? 'not-found' : 'error' }),
         );
@@ -57,11 +66,14 @@ export function SessionPage() {
         update((state) => ({ ...state, agentThinking: active })),
       ),
       socket.on<{ status: SessionStatus }>('session:status', ({ status }) => update((state) => ({ ...state, status }))),
+      socket.on<AgentAudio>('agent:audio', (audio) => agentVoice.enqueue(audio)),
     ];
     return () => {
       unsubscribe.forEach((stop) => stop());
       socket.close();
       socketRef.current = null;
+      agentVoice.stop();
+      agentVoiceRef.current = null;
     };
   }, [id]);
 
@@ -81,6 +93,28 @@ export function SessionPage() {
   const request = <T,>(event: string, payload?: unknown): Promise<T> => {
     const socket = socketRef.current;
     return socket ? socket.request<T>(event, payload) : Promise.reject(new Error('No connection'));
+  };
+  const showMessage = (message: MessageView) =>
+    setView((current) =>
+      current.kind === 'ready'
+        ? { kind: 'ready', state: { ...current.state, messages: withMessage(current.state.messages, message) } }
+        : current,
+    );
+  const voice: VoiceControls = {
+    agentSpeaking,
+    onToggle: async (enabled) => {
+      await request('voice:output', { enabled });
+      agentVoiceRef.current?.setEnabled(enabled);
+      setView((current) =>
+        current.kind === 'ready' ? { kind: 'ready', state: { ...current.state, voiceOutput: enabled } } : current,
+      );
+    },
+    onRecordingChange: (active) => {
+      request('voice:recording', { active }).catch(() => undefined);
+    },
+    onSend: async ({ audio, mimeType, durationMs }) => {
+      showMessage(await request<MessageView>('voice:send', { audio, mimeType, durationMs }));
+    },
   };
 
   return (
@@ -114,13 +148,9 @@ export function SessionPage() {
           <BoardPlaceholder />
           <Conversation
             state={state}
+            voice={voice}
             onSend={async (text) => {
-              const message = await request<MessageView>('message:send', { text });
-              setView((current) =>
-                current.kind === 'ready'
-                  ? { kind: 'ready', state: { ...current.state, messages: withMessage(current.state.messages, message) } }
-                  : current,
-              );
+              showMessage(await request<MessageView>('message:send', { text }));
             }}
           />
         </main>
@@ -246,12 +276,22 @@ function BoardPlaceholder() {
   );
 }
 
+/** Voice parts of the conversation (spec 006). */
+interface VoiceControls {
+  /** Agent audio plays now. */
+  agentSpeaking: boolean;
+  onToggle: (enabled: boolean) => Promise<void>;
+  onRecordingChange: (active: boolean) => void;
+  onSend: (recording: Recording) => Promise<void>;
+}
+
 interface ConversationProps {
   state: SessionState;
+  voice: VoiceControls;
   onSend: (text: string) => Promise<void>;
 }
 
-function Conversation({ state, onSend }: ConversationProps) {
+function Conversation({ state, voice, onSend }: ConversationProps) {
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -278,7 +318,10 @@ function Conversation({ state, onSend }: ConversationProps) {
       aria-label="Rozmowa"
       className="flex max-h-[calc(100vh-7rem)] min-h-96 flex-col rounded-lg border border-slate-200 bg-white"
     >
-      <h2 className="border-b border-slate-200 px-4 py-3 font-semibold">Rozmowa</h2>
+      <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
+        <h2 className="font-semibold">Rozmowa</h2>
+        <SpeakerSwitch enabled={state.voiceOutput} available={state.voiceAvailable} onToggle={voice.onToggle} />
+      </div>
       <ol className="flex-1 space-y-3 overflow-y-auto p-4">
         {state.messages.map((message) => (
           <li key={message.id} className={message.role === 'USER' ? 'flex justify-end' : 'flex justify-start'}>
@@ -291,6 +334,7 @@ function Conversation({ state, onSend }: ConversationProps) {
             >
               <span className="sr-only">{message.role === 'USER' ? 'Ty: ' : 'Agent: '}</span>
               <p className="whitespace-pre-line">{message.text}</p>
+              {message.source === 'VOICE' && <p className="mt-1 text-xs opacity-80">z nagrania głosowego</p>}
             </div>
           </li>
         ))}
@@ -302,6 +346,12 @@ function Conversation({ state, onSend }: ConversationProps) {
               <span className="h-2 w-2 animate-bounce rounded-full bg-slate-400 [animation-delay:300ms]" />
             </span>
             Agent myśli…
+          </li>
+        )}
+        {voice.agentSpeaking && (
+          <li className="flex items-center gap-2 text-sm text-indigo-700" role="status">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-indigo-500" aria-hidden="true" />
+            Agent mówi
           </li>
         )}
         <li ref={endRef} aria-hidden="true" />
@@ -327,7 +377,13 @@ function Conversation({ state, onSend }: ConversationProps) {
             {error}
           </p>
         )}
-        <div className="mt-2 flex justify-end">
+        <div className="mt-2 flex items-start justify-between gap-3">
+          <TalkButton
+            available={state.voiceAvailable}
+            blocked={state.status !== 'IN_PROGRESS' || state.agentThinking || voice.agentSpeaking}
+            onRecordingChange={voice.onRecordingChange}
+            onSend={voice.onSend}
+          />
           <button
             type="submit"
             disabled={!text.trim() || sending}
