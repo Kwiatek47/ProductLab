@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { api, type ModesResponse, type User } from '../api';
 import { ActiveSessionBanner } from '../home/ActiveSessionBanner';
+import { HistoryTab } from '../home/HistoryTab';
 import { ProgressTab } from '../home/ProgressTab';
 import { QuickStartTab } from '../home/QuickStartTab';
 import { TaskListTab } from '../home/TaskListTab';
@@ -17,22 +18,34 @@ interface HomePageProps {
   onAccountDeleted: () => void;
 }
 
-/** Tabs of the home page. T13 adds "Historia". */
+/** Tabs of the home page. */
 const TABS = [
   { key: 'tasks', label: 'Zadania' },
   { key: 'quick-start', label: 'Szybki start' },
+  { key: 'history', label: 'Historia' },
   { key: 'progress', label: 'Postępy' },
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
+/** Navigation state that opens a tab, for example `{ tab: 'history' }` after a session delete. */
+export interface HomeLocationState {
+  tab?: TabKey;
+}
+
+function initialTab(state: unknown): TabKey {
+  const tab = (state as HomeLocationState | null)?.tab;
+  return TABS.some(({ key }) => key === tab) && tab ? tab : 'tasks';
+}
+
 /**
  * Artboard "2. Strona główna": header with the profile dialog (spec 001),
- * active session banner and the tabs "Zadania" (spec 002) and
- * "Szybki start" (spec 003).
+ * active session banner and the tabs "Zadania" (spec 002),
+ * "Szybki start" (spec 003), "Historia" and "Postępy" (spec 008).
  */
 export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: HomePageProps) {
   const [profileOpen, setProfileOpen] = useState(false);
-  const [tab, setTab] = useState<TabKey>('tasks');
+  const location = useLocation();
+  const [tab, setTab] = useState<TabKey>(() => initialTab(location.state));
   const [modes, setModes] = useState<ModesResponse | null>(null);
   const [modesFailed, setModesFailed] = useState(false);
 
@@ -114,6 +127,7 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
             {key === 'quick-start' && (
               <QuickStartTab modes={modes} modesFailed={modesFailed} defaultLanguage={user.defaultLanguage} />
             )}
+            {key === 'history' && <HistoryTab active={tab === 'history'} onQuickStart={() => setTab('quick-start')} />}
             {key === 'progress' && <ProgressTab />}
           </div>
         ))}

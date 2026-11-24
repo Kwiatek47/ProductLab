@@ -101,6 +101,22 @@ describe('GET /api/sessions (real PostgreSQL)', () => {
     expect(response.body).toMatchObject({ total: 2 });
   });
 
+  it('pages the own sessions, newest first, with the total of all pages (008/A1)', async () => {
+    const user = await registerUser(app);
+    const oldest = await addSession(user, 'COMPLETED', '2026-11-20T10:00:00Z');
+    const middle = await addSession(user, 'ABANDONED', '2026-11-21T10:00:00Z');
+    const newest = await addSession(user, 'EVALUATION_FAILED', '2026-11-22T10:00:00Z');
+
+    const first = await list(user, '?page=1&limit=2').expect(200);
+    const second = await list(user, '?page=2&limit=2').expect(200);
+
+    const ids = (body: unknown) => (body as { items: { id: string }[] }).items.map(({ id }) => id);
+    expect(first.body).toMatchObject({ total: 3, page: 1, limit: 2 });
+    expect(ids(first.body)).toEqual([newest.id, middle.id]);
+    expect(second.body).toMatchObject({ total: 3, page: 2, limit: 2 });
+    expect(ids(second.body)).toEqual([oldest.id]);
+  });
+
   it('returns 400 for an unknown status', async () => {
     const user = await registerUser(app);
 

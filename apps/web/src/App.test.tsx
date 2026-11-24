@@ -135,6 +135,18 @@ describe('App', () => {
     expect(socket.sent[0]).toEqual({ event: 'session:join', payload: { sessionId: 'session-1' } });
   });
 
+  it('opens the session details at /sessions/:id/details (spec 008/R2)', async () => {
+    stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, testUser),
+      'GET /api/sessions/session-1': () => jsonResponse(200, { ...createdState, status: 'ABANDONED' }),
+    });
+    window.history.replaceState(null, '', '/sessions/session-1/details');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Rozmowa i tablice' })).toBeInTheDocument();
+  });
+
   it('sends a visitor from /sessions/:id to /login', async () => {
     stubFetch({ 'GET /api/auth/me': () => jsonResponse(401, { statusCode: 401 }) });
     window.history.replaceState(null, '', '/sessions/session-1');

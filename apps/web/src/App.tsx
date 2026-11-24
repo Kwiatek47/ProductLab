@@ -4,6 +4,7 @@ import { api, ApiError, onUnauthorized, type User } from './api';
 import { AdminPage } from './pages/AdminPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
+import { SessionDetailsPage } from './pages/SessionDetailsPage';
 import { SessionPage } from './pages/SessionPage';
 
 type AuthState =
@@ -13,7 +14,8 @@ type AuthState =
   | { status: 'user'; user: User };
 
 /**
- * App shell with the routes: /login, / (home), /sessions/:id and /admin
+ * App shell with the routes: /login, / (home), /sessions/:id,
+ * /sessions/:id/details (spec 008/R2) and /admin
  * (only for ADMIN; a USER goes to /, spec 002/A12).
  * Without a login session every page goes to /login (spec 001, "User
  * interface"). After login the user goes to /.
@@ -74,6 +76,7 @@ export function App() {
           )}
         />
         <Route path="/sessions/:id" element={loggedIn(<SessionPage />)} />
+        <Route path="/sessions/:id/details" element={loggedIn(<SessionDetailsPage />)} />
         <Route
           path="/admin"
           element={loggedIn(user?.role === 'ADMIN' ? <AdminPage user={user} /> : <Navigate to="/" replace />)}

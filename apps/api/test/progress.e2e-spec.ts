@@ -239,6 +239,20 @@ describe('GET /api/progress (real PostgreSQL and Redis)', () => {
       expect((await progress(user).expect(200)).body).toMatchObject({ sessions: 2, averageScore: 79 });
     });
 
+    it('reads PostgreSQL again after the user deletes a COMPLETED session from the history (008/A5)', async () => {
+      const user = await registerUser(app);
+      const taskId = await firstTask();
+      await addSession(user, taskId, 'COMPLETED', { overallScore: 58, scores: [3, 3, 3], date: '2026-11-20T10:00:00Z' });
+      const deleted = await addSession(user, taskId, 'COMPLETED', { overallScore: 71, scores: [4, 4, 3], date: '2026-11-21T10:00:00Z' });
+      expect((await progress(user).expect(200)).body).toMatchObject({ sessions: 2, averageScore: 65 });
+      expect(await redis.exists(progressCacheKey(user.id))).toBe(1);
+
+      await request(app.getHttpServer()).delete(`/api/sessions/${deleted}`).set('Cookie', user.cookie).expect(204);
+
+      expect(await redis.exists(progressCacheKey(user.id))).toBe(0);
+      expect((await progress(user).expect(200)).body).toMatchObject({ sessions: 1, averageScore: 58 });
+    });
+
     it('keeps the entry when a delete is refused', async () => {
       const user = await registerUser(app);
       const taskId = await firstTask();
@@ -247,7 +261,7 @@ describe('GET /api/progress (real PostgreSQL and Redis)', () => {
       await progress(user).expect(200);
       await hiddenResult(user, taskId);
 
-      // IN_PROGRESS cannot be deleted (spec 008/R3); the delete of a COMPLETED session comes with T13.
+      // IN_PROGRESS cannot be deleted (spec 008/R3).
       await request(app.getHttpServer()).delete(`/api/sessions/${inProgress}`).set('Cookie', user.cookie).expect(409);
 
       expect((await progress(user).expect(200)).body).toMatchObject({ sessions: 1 });
