@@ -66,6 +66,50 @@ describe('buildInterviewerRequest', () => {
     expect(text).toContain('Speak Polish');
   });
 
+  describe('session language (spec 005/R8, T20)', () => {
+    // Seed tasks and their hidden notes are in Polish, also in an English session.
+    const polishTask = {
+      title: 'Czat dla zespołów',
+      text: 'Zaprojektuj czat dla firm.',
+      expectedTopics: ['dostarczanie w czasie rzeczywistym'],
+    };
+
+    function systemPrompt(language: 'PL' | 'EN'): string {
+      const request = buildInterviewerRequest({ ...turn, language, task: polishTask }, SYSTEM_DESIGN_PHASE, 'hint', '');
+      return request.messages[0]?.content ?? '';
+    }
+
+    it('asks for English answers and live notes even when the task, the board or the candidate use another language', () => {
+      const system = systemPrompt('EN');
+
+      expect(system).toContain(
+        'Write "say" and the live notes only in English, also when the task, the board, the hint or the candidate use another language.',
+      );
+      expect(system).not.toContain('Polish');
+    });
+
+    it('asks for Polish answers and live notes in a Polish session', () => {
+      const system = systemPrompt('PL');
+
+      expect(system).toContain(
+        'Write "say" and the live notes only in Polish, also when the task, the board, the hint or the candidate use another language.',
+      );
+      expect(system).not.toContain('English');
+    });
+
+    it('names the session language in the request, for the offline interviewer', () => {
+      const request = buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'hint', '');
+
+      expect(request.language).toBe('EN');
+    });
+
+    it('asks to copy the expected topics exactly as written, so a translated topic still counts', () => {
+      expect(systemPrompt('EN')).toContain(
+        '- "coveredTopics": expected topics the candidate has covered so far, copied exactly as written in the hidden notes, not translated.',
+      );
+    });
+  });
+
   it('contains the conversation in order and the plan hint at the end', () => {
     const request = buildInterviewerRequest(turn, SYSTEM_DESIGN_PHASE, 'Ask about scaling.', 'The board is empty.');
     const last = request.messages[request.messages.length - 1]?.content ?? '';

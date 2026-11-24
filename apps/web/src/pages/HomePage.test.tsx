@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { postedBody, renderHome, stubHome, twoModes } from '../home/home-test-helpers';
 import { jsonResponse, testUser } from '../test-helpers';
@@ -58,7 +58,7 @@ describe('HomePage quick start', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Wylosuj i zacznij' }));
 
     expect(await screen.findByText('Sesja new-session')).toBeInTheDocument();
-    expect(postedBody(fetch)).toEqual({ mode: 'PRODUCT_SENSE', level: 'SENIOR' });
+    expect(postedBody(fetch)).toEqual({ mode: 'PRODUCT_SENSE', level: 'SENIOR', language: 'PL', liveNotes: true });
   });
 
   it('opens the active session when the create answers 409', async () => {
@@ -84,6 +84,32 @@ describe('HomePage quick start', () => {
     expect(await screen.findByText('Brak zadań dla tego trybu i poziomu.')).toBeInTheDocument();
   });
 
+  it("shows the language with the user's default language chosen, and live notes on (spec 003/R6)", async () => {
+    stubHome();
+    renderHome({ ...testUser, defaultLanguage: 'EN' });
+    await openQuickStart();
+
+    const language = await screen.findByRole('group', { name: '3. Język rozmowy' });
+    expect(within(language).getByRole('radio', { name: 'angielski' })).toBeChecked();
+    expect(within(language).getByRole('radio', { name: 'polski' })).not.toBeChecked();
+    const notes = screen.getByRole('group', { name: '4. Notatki na żywo' });
+    expect(within(notes).getByRole('switch', { name: 'Pokazuj notatki na żywo' })).toBeChecked();
+  });
+
+  it('creates the session with the chosen language and live notes off (spec 003/A10)', async () => {
+    const fetch = stubHome({ 'POST /api/sessions': () => jsonResponse(201, { id: 'new-session' }) });
+    renderHome();
+    await openQuickStart();
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'angielski' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Pokazuj notatki na żywo' }));
+    expect(screen.getByRole('switch', { name: 'Pokazuj notatki na żywo' })).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Wylosuj i zacznij' }));
+
+    await screen.findByText('Sesja new-session');
+    expect(postedBody(fetch)).toEqual({ mode: 'SYSTEM_DESIGN', level: 'MID', language: 'EN', liveNotes: false });
+  });
+
   it('uses System Design and MID by default', async () => {
     const fetch = stubHome({ 'POST /api/sessions': () => jsonResponse(201, { id: 's' }) });
     renderHome();
@@ -92,6 +118,6 @@ describe('HomePage quick start', () => {
     expect(await screen.findByRole('radio', { name: 'Mid' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Wylosuj i zacznij' }));
     await screen.findByText('Sesja s');
-    expect(postedBody(fetch)).toEqual({ mode: 'SYSTEM_DESIGN', level: 'MID' });
+    expect(postedBody(fetch)).toEqual({ mode: 'SYSTEM_DESIGN', level: 'MID', language: 'PL', liveNotes: true });
   });
 });

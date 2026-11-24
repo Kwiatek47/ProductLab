@@ -3,7 +3,7 @@ import { LlmRequest } from '../llm/llm.client';
 import { Logger } from '@nestjs/common';
 import { FALLBACK_SENTENCES, Interviewer, INTERVIEWER_ANSWER_SCHEMA } from './interviewer';
 
-const request: LlmRequest = { purpose: 'interviewer', messages: [], schemaName: 'interviewer_answer', schema: {} };
+const request: LlmRequest = { purpose: 'interviewer', language: 'PL', messages: [], schemaName: 'interviewer_answer', schema: {} };
 
 describe('Interviewer', () => {
   it('returns a valid answer after one call', async () => {

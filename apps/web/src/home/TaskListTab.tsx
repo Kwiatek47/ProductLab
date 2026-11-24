@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { allAvailableTasks, type AvailableTask, type Level, type ModesResponse, type OwnTaskStatus } from '../api';
+import {
+  allAvailableTasks,
+  type AvailableTask,
+  type Language,
+  type Level,
+  type ModesResponse,
+  type OwnTaskStatus,
+} from '../api';
 import { levelLabels, modeLabels, ownTaskStatusLabels } from '../labels';
 import { TaskDialog } from './TaskDialog';
 
 interface TaskListTabProps {
   modes: ModesResponse | null;
+  /** The user's default conversation language, for the task dialog (spec 003/R6). */
+  defaultLanguage: Language;
 }
 
 const LEVELS: Level[] = ['JUNIOR', 'MID', 'SENIOR'];
@@ -24,7 +33,7 @@ const selectClass = 'mt-1 w-full rounded-md border border-slate-300 bg-white px-
  * task dialog (spec 003). The list is small, so it is loaded once and
  * filtered in the browser.
  */
-export function TaskListTab({ modes }: TaskListTabProps) {
+export function TaskListTab({ modes, defaultLanguage }: TaskListTabProps) {
   const [tasks, setTasks] = useState<AvailableTask[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState('');
@@ -178,7 +187,9 @@ export function TaskListTab({ modes }: TaskListTabProps) {
         </table>
       )}
 
-      {opened && <TaskDialog task={opened} modes={modes} onClose={() => setOpened(null)} />}
+      {opened && (
+        <TaskDialog task={opened} modes={modes} defaultLanguage={defaultLanguage} onClose={() => setOpened(null)} />
+      )}
     </section>
   );
 }

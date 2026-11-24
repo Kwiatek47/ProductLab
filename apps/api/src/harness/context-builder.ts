@@ -21,6 +21,8 @@ export function buildInterviewerRequest(
     'You are an interviewer in a practice job interview. You talk with the candidate like a recruiter.',
     'Ask one short question at a time. Do not solve the task for the candidate. Never edit or describe changes to their board.',
     `Speak ${languageNames[turn.language]}. Level: ${turn.level}. Adjust how deep your questions go to this level.`,
+    // Tasks, hidden notes and hints may be in another language than the session (spec 005/R8).
+    `Write "say" and the live notes only in ${languageNames[turn.language]}, also when the task, the board, the hint or the candidate use another language.`,
     '',
     `Phase: ${phase.name}.`,
     `Phase goal: ${phase.goal}`,
@@ -38,7 +40,8 @@ export function buildInterviewerRequest(
           .map((criterion) => criterion.key)
           .join(', ')}), "sentiment" (POSITIVE or NEGATIVE) and "text" (up to ${NOTE_MAX_LENGTH} characters).`
       : '- "notes": Return an empty notes list.',
-    '- "coveredTopics": expected topics the candidate has covered so far.',
+    // The plan matches topics by their exact text (covered-topics.ts), so a translated topic would not count.
+    '- "coveredTopics": expected topics the candidate has covered so far, copied exactly as written in the hidden notes, not translated.',
     '- "requestPhaseChange": true when the work of this phase is done.',
   ].join('\n');
 
@@ -51,6 +54,7 @@ export function buildInterviewerRequest(
 
   return {
     purpose: 'interviewer',
+    language: turn.language,
     schemaName: 'interviewer_answer',
     schema: INTERVIEWER_ANSWER_SCHEMA,
     messages: [

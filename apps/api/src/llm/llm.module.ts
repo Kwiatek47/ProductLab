@@ -1,17 +1,21 @@
 import { Global, Logger, Module } from '@nestjs/common';
 import { interviewerReply } from './fake-llm.client';
-import { LlmClient } from './llm.client';
+import type { Language } from '../generated/prisma/client';
+import { LlmClient, LlmRequest } from './llm.client';
 import { OpenAiLlmClient } from './openai-llm.client';
 
+const OFFLINE_QUESTIONS: Record<Language, string> = {
+  PL: 'Tryb offline: brak klucza OpenAI. Opisz proszę, od jakich komponentów zaczniesz i dlaczego.',
+  EN: 'Offline mode: there is no OpenAI key. Please describe which components you will start with and why.',
+};
+
 /**
- * The interviewer without OpenAI: always the same fixed question.
- * Used only when OPENAI_API_KEY is not set. It keeps no state.
+ * The interviewer without OpenAI: always the same fixed question, in the
+ * session language. Used only when OPENAI_API_KEY is not set. It keeps no state.
  */
 export class OfflineLlmClient extends LlmClient {
-  complete(): Promise<string> {
-    return Promise.resolve(
-      interviewerReply('Tryb offline: brak klucza OpenAI. Opisz proszę, od jakich komponentów zaczniesz i dlaczego.'),
-    );
+  complete(request: LlmRequest): Promise<string> {
+    return Promise.resolve(interviewerReply(OFFLINE_QUESTIONS[request.language]));
   }
 }
 
