@@ -17,6 +17,11 @@ export interface NewUser {
   displayName: string;
 }
 
+export interface ProfileChange {
+  displayName: string;
+  defaultLanguage: Language;
+}
+
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
@@ -39,6 +44,37 @@ export class UsersService {
 
   findById(id: string): Promise<User | null> {
     return this.prisma.user.findUnique({ where: { id } });
+  }
+
+  /** Changes the display name and the default conversation language (spec 001/R8). */
+  updateProfile(id: string, change: ProfileChange): Promise<User> {
+    return this.prisma.user.update({
+      where: { id },
+      data: { displayName: change.displayName, defaultLanguage: change.defaultLanguage },
+    });
+  }
+
+  /**
+   * Deletes the user. The database deletes their sessions and everything
+   * below them in cascade (spec 001/R9). The only admin gets 409 and nothing
+   * is deleted (spec 001/R12). Returns the ids of the deleted sessions, so
+   * the caller can clean up their live state.
+   */
+  async delete(id: string): Promise<{ sessionIds: string[] }> {
+    return this.prisma.$transaction(async (tx) => {
+      // Locks the user and every admin in a fixed order: two admins who delete
+      // their accounts at the same time cannot both pass the check.
+      const locked = await tx.$queryRaw<{ id: string; role: Role }[]>`
+        SELECT id, role FROM "User" WHERE id = ${id} OR role = 'ADMIN' ORDER BY id FOR UPDATE`;
+      const user = locked.find((row) => row.id === id);
+      if (!user) return { sessionIds: [] };
+      if (user.role === 'ADMIN' && locked.filter((row) => row.role === 'ADMIN').length === 1) {
+        throw new ConflictException('The only admin cannot delete the account');
+      }
+      const sessions = await tx.session.findMany({ where: { userId: id }, select: { id: true } });
+      await tx.user.delete({ where: { id } });
+      return { sessionIds: sessions.map((session) => session.id) };
+    });
   }
 }
 

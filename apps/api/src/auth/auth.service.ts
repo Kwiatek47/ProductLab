@@ -55,6 +55,12 @@ export class AuthService {
     if (loginSessionId) await this.endLoginSession(loginSessionId);
   }
 
+  /** Ends every login session of the user and closes their sockets (spec 001/R9). */
+  async endAllLoginSessions(userId: string): Promise<void> {
+    const ids = await this.loginSessions.deleteAllOfUser(userId);
+    ids.forEach((id) => this.events.ended(id));
+  }
+
   /**
    * Reads the login session from a Cookie header and extends it.
    * Used by the REST guard and the WebSocket handshake.
