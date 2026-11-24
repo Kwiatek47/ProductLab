@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { randomInt } from 'node:crypto';
 import { App } from 'supertest/types';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
@@ -29,4 +30,13 @@ export async function createTestApp(clock?: Clock): Promise<INestApplication<App
   configureApp(app);
   await app.init();
   return app;
+}
+
+/**
+ * A client address for the `X-Forwarded-For` header that no other test uses.
+ * Login allows 5 attempts per minute per address (spec 001/R10), so tests
+ * that log in send one of these to stay independent of each other.
+ */
+export function uniqueClientIp(): string {
+  return `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 }

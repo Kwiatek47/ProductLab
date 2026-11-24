@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { IncomingMessage, ServerResponse } from 'node:http';
 import type { PublicUser } from '../users/users.service';
 import { LoginDto, RegisterDto } from './auth.dto';
@@ -6,6 +6,7 @@ import type { Authenticated } from './auth.service';
 import { AuthService } from './auth.service';
 import { CurrentAuth, Public } from './auth.decorators';
 import { clearedLoginCookie, loginCookie, readLoginSessionId } from './login-cookie';
+import { LoginRateLimitGuard } from './login-rate-limit.guard';
 
 /** Contract: docs/api.md, "Account". Spec 001. */
 @Controller('auth')
@@ -26,6 +27,7 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(200)
+  @UseGuards(LoginRateLimitGuard)
   async login(
     @Body() dto: LoginDto,
     @Req() request: IncomingMessage,

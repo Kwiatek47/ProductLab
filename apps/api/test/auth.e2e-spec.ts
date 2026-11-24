@@ -6,7 +6,7 @@ import { App } from 'supertest/types';
 import { loginSessionKey } from '../src/auth/login-session.store';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { REDIS } from '../src/redis/redis.module';
-import { createTestApp, FakeClock } from './test-app';
+import { createTestApp, FakeClock, uniqueClientIp } from './test-app';
 
 const sevenDaysInSeconds = 7 * 24 * 60 * 60;
 
@@ -62,7 +62,10 @@ describe('Account (real PostgreSQL and Redis)', () => {
   }
 
   function login(body: Record<string, unknown>): request.Test {
-    return request(app.getHttpServer()).post('/api/auth/login').send(body);
+    return request(app.getHttpServer())
+      .post('/api/auth/login')
+      .set('X-Forwarded-For', uniqueClientIp())
+      .send(body);
   }
 
   function me(cookie?: string): request.Test {
