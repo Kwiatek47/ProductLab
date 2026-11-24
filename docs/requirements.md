@@ -10,9 +10,9 @@ Values marked "(proposed)" were proposed on 2026-11-23 and are not yet confirmed
 |---|---|
 | FR1 | Register and log in with email and password. Log out. |
 | FR2 | Edit the profile. Delete the account with all its data. |
-| FR3 | Roles `USER` and `ADMIN`. An admin creates, edits and archives tasks. |
+| FR3 | Roles `USER` and `ADMIN`. An admin creates, edits and archives tasks, and changes the role of other users. |
 | FR4 | Session form: mode, level, conversation language, live notes panel. A user has at most one active session. |
-| FR5 | Random task that matches mode and level. Tasks the user has not solved come first. 1 to 2 planned requirements per session. |
+| FR5 | The user picks a task from the list of active tasks, or gets a random task that matches mode and level. For a random pick, tasks the user has not solved come first. 1 to 2 planned requirements per session. |
 | FR6 | One board per phase, with the phase palette. Add, edit, delete and connect elements. |
 | FR7 | Text conversation and voice conversation with a "talk" button. Playback of the agent voice. |
 | FR8 | The agent asks questions, reacts to board changes, releases planned requirements, shows live notes and proposes the next phase. It never edits the board. |

@@ -1,0 +1,54 @@
+---
+id: T15
+title: Voice conversation
+type: AFK
+status: todo
+iteration: 2
+wave: 2
+group: W2-B
+blocked_by: [T02, T05]
+specs: ["006"]
+stories: ["006/US1", "006/US2", "006/US3"]
+integration: ""
+---
+
+# T15: Voice conversation
+
+## Goal
+
+The user holds "Mów" to answer by voice, the words appear as their message, and the agent's answers play aloud. No recording is stored.
+
+## Scope
+
+- Spec requirements: `006/R1` to `006/R7`.
+- api: `SpeechToText` and `TextToSpeech` interfaces, ElevenLabs implementations and fakes, `voice:send`, `agent:audio`, `VOICE_FAILED`, blocking own-initiative turns while recording.
+- web: "Mów" button with mouse, touch and keyboard (state 2.2), recording limit 60 s, playback, "Agent mówi" indicator, voice label on messages, microphone permission handling.
+
+## Out of scope
+
+- Open microphone and interruptions (iteration 3).
+
+## Acceptance criteria
+
+- [ ] `006/A1`: Fake speech to text gives a user message with source `VOICE` and starts a turn.
+- [ ] `006/A2`: Each agent message is followed by `agent:audio`.
+- [ ] `006/A3`: `voice:send` while the agent thinks gives `INVALID_STATE`.
+- [ ] `006/A4`: No audio in files, database or logs after a voice turn.
+- [ ] `006/A5`: Empty transcription gives `VOICE_FAILED`.
+- [ ] `006/A6`: Audio over 60 s gives `VALIDATION_FAILED`.
+- [ ] `006/A7`: Manual with real keys: full voice exchange in Polish, button locks.
+- [ ] `006/A8`: Manual with real keys: under 8 s from end of recording to agent audio in 8 of 10 tries.
+
+## Test boundaries
+
+- Gateway through `socket.io-client` with fake voice clients.
+- Only the manual criteria use real ElevenLabs keys from T02.
+
+## Files and hotspots
+
+- New `apps/api/src/voice`, `apps/api/src/realtime`, conversation panel in `apps/web`.
+- Spec 006 has an open question about when the agent speaks aloud. It must be answered before the spec is approved.
+
+## Handoff
+
+Filled by `/handoff` when the ticket is implemented.
