@@ -126,6 +126,51 @@ describe('App', () => {
     expect(window.location.pathname).toBe('/login');
   });
 
+  it('opens the admin panel at /admin for an admin', async () => {
+    stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, { ...testUser, role: 'ADMIN' }),
+      'GET /api/modes': modes,
+      'GET /api/tasks?archived=false&limit=1': () => jsonResponse(200, { items: [], total: 0, page: 1, limit: 1 }),
+      'GET /api/tasks?archived=false&page=1&limit=20': () => jsonResponse(200, { items: [], total: 0, page: 1, limit: 20 }),
+    });
+    window.history.replaceState(null, '', '/admin');
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Panel admina' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/admin');
+  });
+
+  it('opens the admin panel from the "Panel admina" link on the home page', async () => {
+    const emptyPage = (limit: number) => () => jsonResponse(200, { items: [], total: 0, page: 1, limit });
+    stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, { ...testUser, role: 'ADMIN' }),
+      'GET /api/modes': modes,
+      'GET /api/tasks/available?page=1&limit=100': emptyPage(100),
+      'GET /api/sessions?status=CREATED,IN_PROGRESS&limit=1': emptyPage(1),
+      'GET /api/tasks?archived=false&limit=1': emptyPage(1),
+      'GET /api/tasks?archived=false&page=1&limit=20': emptyPage(20),
+    });
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Panel admina' }));
+
+    expect(await screen.findByRole('heading', { name: 'Panel admina' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/admin');
+  });
+
+  it('sends a USER from /admin to the home page without calling the admin api', async () => {
+    const fetch = stubFetch({ 'GET /api/auth/me': () => jsonResponse(200, testUser), 'GET /api/modes': modes });
+    window.history.replaceState(null, '', '/admin');
+
+    render(<App />);
+
+    expect(await screen.findByRole('button', { name: 'Wyloguj' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+    expect(screen.queryByRole('heading', { name: 'Panel admina' })).not.toBeInTheDocument();
+    expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/api/tasks?archived=false&limit=1');
+  });
+
   it('shows a server error, not the login page, when GET /api/auth/me returns 503', async () => {
     stubFetch({ 'GET /api/auth/me': () => jsonResponse(503, { statusCode: 503 }) });
 
