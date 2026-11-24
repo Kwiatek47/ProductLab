@@ -359,13 +359,15 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
 
     it('returns 403 on POST, PUT and DELETE and changes nothing', async () => {
       const id = await createdTaskId();
-      const before = await prisma.task.count();
+      // Count only tasks with this title: other suites create tasks in the same database.
+      const sameTitle = { where: { title: validTask.title } };
+      const before = await prisma.task.count(sameTitle);
 
       await createTask(validTask, user.cookie).expect(403);
       await updateTask(id, { title: 'Zmiana przez użytkownika' }, user.cookie).expect(403);
       await request(app.getHttpServer()).delete(`/api/tasks/${id}`).set('Cookie', user.cookie).expect(403);
 
-      expect(await prisma.task.count()).toBe(before);
+      expect(await prisma.task.count(sameTitle)).toBe(before);
       expect(await prisma.task.findUniqueOrThrow({ where: { id } })).toMatchObject({
         title: validTask.title,
         archived: false,
