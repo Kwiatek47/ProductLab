@@ -42,6 +42,8 @@ services:
       # Optional. Without the key the interviewer runs offline (docs/architecture.md, "Fixed rules").
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_INTERVIEWER_MODEL: ${OPENAI_INTERVIEWER_MODEL:-}
+      # Optional. The seed at start gives this registered user the ADMIN role (spec 002/R10).
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
     # Only this computer can call api directly. Other clients go through web,
     # because api trusts the client address that nginx adds (spec 001/R10).
     ports:

@@ -12,7 +12,8 @@ export interface SeedTask {
 /**
  * Tasks that make the app usable right after setup (spec 002/R4).
  * Every mode and level in definitions.ts needs at least 2 of them.
- * The title identifies a seed task: the seed never adds a second task with the same title.
+ * The title here is the seed key (`Task.seedKey`). The seed adds each key once, so a task an
+ * admin renamed or archived is never added again. Do not change a title here: it would add a new task.
  */
 export const SEED_TASKS: readonly SeedTask[] = [
   {
@@ -104,9 +105,15 @@ export async function seedTasks(prisma: PrismaClient): Promise<number> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${seedLockId})`;
     let added = 0;
     for (const task of SEED_TASKS) {
-      const existing = await tx.task.findFirst({ where: { title: task.title }, select: { id: true } });
-      if (existing) continue;
-      await tx.task.create({ data: task });
+      const seedKey = task.title;
+      if (await tx.task.findUnique({ where: { seedKey }, select: { id: true } })) continue;
+      // A task from a seed run before seed keys existed: mark it, do not add it again.
+      const unmarked = await tx.task.findFirst({ where: { title: task.title, seedKey: null }, select: { id: true } });
+      if (unmarked) {
+        await tx.task.update({ where: { id: unmarked.id }, data: { seedKey } });
+        continue;
+      }
+      await tx.task.create({ data: { ...task, seedKey } });
       added += 1;
     }
     return added;

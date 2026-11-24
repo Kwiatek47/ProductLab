@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -92,6 +92,16 @@ Bodies:
 ```
 
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
+
+Admin task catalog (spec 002/R3, R6, R7):
+- A logged-in user without the `ADMIN` role gets 403 with message `Role ADMIN required`. The role check runs before the body is validated and before the task is looked up.
+- Admin task item: `{ id, number, title, text, modes, level, expectedTopics, plannedRequirements, archived, createdAt, updatedAt, sessionCount, averageScore }`. `averageScore` is the average overall score of the task's sessions, or null. It is always null until results exist (T12).
+- `GET /api/tasks` query: `mode` (a mode key), `level`, `archived` (`true` or `false`; without it the list has both), `search` (part of the title, any letter case, up to 120 characters), `page` (default 1), `limit` (1 to 100, default 20). Response: `{ items, total, page, limit }`, items ordered by `number`. An unknown query parameter gives 400.
+- `POST /api/tasks` body: `{ title, text, modes, level, expectedTopics, plannedRequirements }`. `title` has 3 to 120 characters, `text` 10 to 2000, neither only spaces. `modes` has 1 or more different mode keys from `GET /api/modes`. `expectedTopics` has 1 to 10 items of 1 to 100 characters. `plannedRequirements` has 3 to 4 items of 10 to 300 characters. Response 201: the admin task item.
+- `PUT /api/tasks/:id` body: any of the `POST` fields with the same rules, plus `archived` (boolean). A field that is sent must be valid; `null` is not allowed. `{ "archived": false }` restores an archived task. Response 200: the admin task item.
+- `DELETE /api/tasks/:id` sets `archived` to true. The task stays in the database, and old sessions keep it. An archived task is never drawn for a session and is not in `GET /api/tasks/available`.
+- A 400 has one `details` entry per bad field. Unknown task id: 404 with message `Task not found`.
+- The first admin: the seed gives the `ADMIN` role to the registered user whose email is in the environment variable `ADMIN_EMAIL` (spec 002/R10). No endpoint does this. Docker runs the seed at every `api` start, so it gives the role again after each restart while `ADMIN_EMAIL` is set. Remove the variable once the first admin exists.
 
 ### Sessions and results
 
