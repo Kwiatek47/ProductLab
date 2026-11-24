@@ -1,10 +1,21 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { CatalogService } from '../catalog/catalog.service';
-import { DEFINITION_VERSION, findMode } from '../catalog/definitions';
+import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
+import { Clock } from '../common/clock';
+import type { TurnData } from '../harness/interview-sessions';
 import type { PublicUser } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSessionDto } from './sessions.dto';
-import { SessionSummary, toSessionSummary } from './session-views';
+import { LiveSessionState, SessionStateStore } from './session-state.store';
+import {
+  MessageView,
+  SessionState,
+  SessionSummary,
+  SessionWithTaskAndPhases,
+  toMessageView,
+  toSessionState,
+  toSessionSummary,
+} from './session-views';
 
 /** A user has at most one session in these statuses (spec 003/R5). */
 export const ACTIVE_STATUSES = ['CREATED', 'IN_PROGRESS'] as const;
@@ -18,6 +29,8 @@ export class SessionsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogService,
+    private readonly liveStates: SessionStateStore,
+    private readonly clock: Clock,
   ) {}
 
   /** Creates a session on a random task with one phase row per phase of the mode (spec 003/R1, R3, R5, R6). */
@@ -67,11 +80,128 @@ export class SessionsService {
     throw new ConflictException('Session is in progress');
   }
 
+  /** Full state of an own session (spec 005/R1). 404 for another user's session. */
+  async getState(userId: string, sessionId: string): Promise<SessionState> {
+    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
+    return toSessionState(session, await this.messagesOf(sessionId), false);
+  }
+
+  /**
+   * Starts the conversation (spec 005/R2): IN_PROGRESS, the first phase
+   * starts, the deadline is now plus the sum of the phase limits.
+   * Only a CREATED session can start (409).
+   */
+  async start(userId: string, sessionId: string): Promise<SessionState> {
+    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
+    const mode = findMode(session.mode);
+    const first = session.phases.find((phase) => phase.order === 0);
+    const firstDefinition = first && findPhase(first.phaseKey);
+    if (!mode || !first || !firstDefinition) throw new Error(`Session ${sessionId} has no valid definition`);
+
+    const now = this.clock.now();
+    const deadlineAt = now + totalSeconds(mode) * 1000;
+    const phaseEndsAt = now + firstDefinition.timeLimitSeconds * 1000;
+    await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.session.updateMany({
+        where: { id: sessionId, status: 'CREATED' },
+        data: { status: 'IN_PROGRESS', startedAt: new Date(now), deadlineAt: new Date(deadlineAt) },
+      });
+      if (count === 0) throw new ConflictException('Session is not CREATED');
+      await tx.sessionPhase.update({
+        where: { id: first.id },
+        data: { status: 'ACTIVE', startedAt: new Date(now), endsAt: new Date(phaseEndsAt) },
+      });
+    });
+    await this.liveStates.save({
+      sessionId,
+      currentPhaseId: first.id,
+      currentPhaseOrder: first.order,
+      phaseEndsAt,
+      deadlineAt,
+    });
+    return this.getState(userId, sessionId);
+  }
+
+  /** Stores a text message of the user in the current phase (spec 005/R3, R19). Only IN_PROGRESS (409). */
+  async addUserMessage(userId: string, sessionId: string, text: string): Promise<MessageView> {
+    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
+    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
+    const live = await this.liveState(session);
+    return this.saveMessage(live.currentPhaseId, 'USER', text);
+  }
+
+  /** Stores an agent message (spec 005/R19). Used by the harness. */
+  saveAgentMessage(_sessionId: string, phaseId: string, text: string): Promise<MessageView> {
+    return this.saveMessage(phaseId, 'AGENT', text);
+  }
+
+  /** What the harness needs for one turn. Undefined unless the session is in progress. */
+  async loadTurn(sessionId: string): Promise<TurnData | undefined> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      include: { task: true, phases: true },
+    });
+    if (session?.status !== 'IN_PROGRESS') return undefined;
+    const live = await this.liveState(session);
+    const phase = session.phases.find((candidate) => candidate.id === live.currentPhaseId);
+    if (!phase) throw new Error(`Session ${sessionId} has no phase ${live.currentPhaseId}`);
+    const messages = await this.messagesOf(sessionId);
+    return {
+      sessionId,
+      status: session.status,
+      language: session.language,
+      level: session.level,
+      liveNotes: session.liveNotes,
+      task: { title: session.task.title, text: session.task.text, expectedTopics: session.task.expectedTopics },
+      phase: { id: phase.id, key: phase.phaseKey },
+      phaseEndsAt: live.phaseEndsAt,
+      deadlineAt: live.deadlineAt,
+      messages: messages.map((message) => ({ role: message.role, text: message.text })),
+    };
+  }
+
+  /** Live state from Redis. Rebuilt from PostgreSQL when Redis lost it (architecture.md, "Session resume"). */
+  private async liveState(session: SessionWithTaskAndPhases): Promise<LiveSessionState> {
+    const stored = await this.liveStates.get(session.id);
+    if (stored) return stored;
+    const active = session.phases.find((phase) => phase.status === 'ACTIVE');
+    if (!active?.endsAt || !session.deadlineAt) throw new Error(`Session ${session.id} has no active phase`);
+    const rebuilt: LiveSessionState = {
+      sessionId: session.id,
+      currentPhaseId: active.id,
+      currentPhaseOrder: active.order,
+      phaseEndsAt: active.endsAt.getTime(),
+      deadlineAt: session.deadlineAt.getTime(),
+    };
+    await this.liveStates.save(rebuilt);
+    return rebuilt;
+  }
+
+  private async saveMessage(phaseId: string, role: 'USER' | 'AGENT', text: string): Promise<MessageView> {
+    const message = await this.prisma.message.create({
+      data: { sessionPhaseId: phaseId, role, source: 'TEXT', text, createdAt: new Date(this.clock.now()) },
+    });
+    return toMessageView(message);
+  }
+
+  private messagesOf(sessionId: string) {
+    return this.prisma.message.findMany({ where: { sessionPhase: { sessionId } }, orderBy: { seq: 'asc' } });
+  }
+
   /** Throws 404 when the session does not exist or belongs to another user. */
   private async findOwn(userId: string, sessionId: string): Promise<{ id: string }> {
     const session = await this.prisma.session.findFirst({
       where: { id: sessionId, userId },
       select: { id: true },
+    });
+    if (!session) throw new NotFoundException('Session not found');
+    return session;
+  }
+
+  private async findOwnWithTaskAndPhases(userId: string, sessionId: string): Promise<SessionWithTaskAndPhases> {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, userId },
+      include: { task: true, phases: true },
     });
     if (!session) throw new NotFoundException('Session not found');
     return session;

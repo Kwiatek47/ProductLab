@@ -5,6 +5,8 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { Clock } from '../src/common/clock';
 import { Random } from '../src/common/random';
+import { FakeLlmClient } from '../src/llm/fake-llm.client';
+import { LlmClient } from '../src/llm/llm.client';
 
 /** A clock that tests move forward by hand. */
 export class FakeClock implements Clock {
@@ -32,6 +34,8 @@ export class FixedRandom extends Random {
 
 export interface TestOverrides {
   random?: Random;
+  /** Default: a new FakeLlmClient. Tests never call the real OpenAI API. */
+  llm?: LlmClient;
 }
 
 /**
@@ -49,6 +53,7 @@ export async function createTestApp(
   if (overrides.random) {
     builder = builder.overrideProvider(Random).useValue(overrides.random);
   }
+  builder = builder.overrideProvider(LlmClient).useValue(overrides.llm ?? new FakeLlmClient());
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
   configureApp(app);

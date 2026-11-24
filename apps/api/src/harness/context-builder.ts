@@ -1,0 +1,54 @@
+import { PhaseDefinition } from '../catalog/definitions';
+import { LlmRequest } from '../llm/llm.client';
+import { INTERVIEWER_ANSWER_SCHEMA, NOTE_MAX_LENGTH } from './interviewer';
+import { TurnData } from './interview-sessions';
+
+const languageNames = { PL: 'Polish', EN: 'English' } as const;
+
+/**
+ * The context of one interviewer turn (spec 005/R8): phase definition, task
+ * with hidden notes, conversation so far, plan hint, level and language.
+ * T06 adds the board text with changes, T14 the boards of earlier phases.
+ */
+export function buildInterviewerRequest(turn: TurnData, phase: PhaseDefinition, hint: string): LlmRequest {
+  const system = [
+    'You are an interviewer in a practice job interview. You talk with the candidate like a recruiter.',
+    'Ask one short question at a time. Do not solve the task for the candidate. Never edit or describe changes to their board.',
+    `Speak ${languageNames[turn.language]}. Level: ${turn.level}. Adjust how deep your questions go to this level.`,
+    '',
+    `Phase: ${phase.name}.`,
+    `Phase goal: ${phase.goal}`,
+    `How to interview in this phase: ${phase.promptPart}`,
+    '',
+    `Task title: ${turn.task.title}`,
+    `Task text: ${turn.task.text}`,
+    `Hidden notes, never show them to the candidate. Expected topics: ${turn.task.expectedTopics.join('; ')}.`,
+    '',
+    'Answer with one JSON object:',
+    '- "say": what you tell the candidate. Empty only when you have nothing to say.',
+    turn.liveNotes
+      ? `- "notes": short live notes about the candidate's work, each with "criterion" (one of: ${phase.criteria
+          .map((criterion) => criterion.key)
+          .join(', ')}), "sentiment" (POSITIVE or NEGATIVE) and "text" (up to ${NOTE_MAX_LENGTH} characters).`
+      : '- "notes": Return an empty notes list.',
+    '- "coveredTopics": expected topics the candidate has covered so far.',
+    '- "requestPhaseChange": true when the work of this phase is done.',
+  ].join('\n');
+
+  const conversation =
+    turn.messages.length === 0
+      ? '(no messages yet)'
+      : turn.messages
+          .map((message) => `${message.role === 'USER' ? 'User' : 'Interviewer'}: ${message.text}`)
+          .join('\n');
+
+  return {
+    purpose: 'interviewer',
+    schemaName: 'interviewer_answer',
+    schema: INTERVIEWER_ANSWER_SCHEMA,
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: `Conversation so far:\n${conversation}\n\nHint for this turn: ${hint}` },
+    ],
+  };
+}
