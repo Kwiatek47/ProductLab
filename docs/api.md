@@ -92,7 +92,7 @@ Bodies:
 ```
 
 `GET /api/tasks/available` (spec 002/R5):
-- Query: `mode` (a mode key), `level`, `status` (`NEW`, `TRIED` or `SOLVED`), `page` (default 1), `limit` (1 to 100, default 20). All optional. An unknown value or field gives 400 with one `details` entry per bad field.
+- Query: `mode` (a mode key), `level`, `status` (`NEW`, `TRIED` or `SOLVED`), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). All optional. An unknown value or field gives 400 with one `details` entry per bad field.
 - Response 200: `{ items, total, page, limit }`, ordered by task number. Item: `{ id, number, title, text, modes, level, status, bestScore }`.
 - `status` is the user's own status: `NEW` (no session on the task), `TRIED` (sessions, none `COMPLETED`), `SOLVED` (at least one `COMPLETED`). `bestScore` is the highest overall score of the user's sessions on the task, or null. Until evaluations exist (T12) it is always null.
 - Archived tasks are not listed. Hidden notes are never in the response.
@@ -121,7 +121,7 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - 404 with message `no task` when no active task matches the mode and level.
 
 `GET /api/sessions` (spec 008/R1; the home page uses `?status=CREATED,IN_PROGRESS` for the active session banner, spec 003/R5):
-- Query: `status` (optional, comma-separated list of session statuses), `page` (default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
+- Query: `status` (optional, comma-separated list of session statuses), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
 - Response 200: `{ items, total, page, limit }`, newest first. Item: `{ id, status, mode, level, language, createdAt, task: { id, number, title }, overallScore }`. `overallScore` is null until evaluations exist (T12).
 
 `DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.

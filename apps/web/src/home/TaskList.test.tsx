@@ -115,6 +115,20 @@ describe('Home page, tab "Zadania" (spec 002/R5, UI)', () => {
     expect(within(dialog).getByText('Pacjenci rezerwują wizyty.')).toBeInTheDocument();
   });
 
+  it('keeps the filters and does not load the list again after a visit to "Szybki start"', async () => {
+    const fetch = stubHome();
+    renderHome();
+    await screen.findByText('1. Skracacz linków');
+    fireEvent.change(screen.getByLabelText('Poziom'), { target: { value: 'SENIOR' } });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Szybki start' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Zadania' }));
+
+    expect(screen.getByLabelText('Poziom')).toHaveValue('SENIOR');
+    expect(rows()).toHaveLength(1);
+    expect(fetch.mock.calls.filter(([url]) => url.startsWith('/api/tasks/available'))).toHaveLength(1);
+  });
+
   it('shows an error when the list cannot be loaded', async () => {
     stubHome({ 'GET /api/tasks/available?page=1&limit=100': () => jsonResponse(500, { statusCode: 500 }) });
     renderHome();

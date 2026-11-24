@@ -88,15 +88,20 @@ export function HomePage({ user, onLogout }: HomePageProps) {
             </button>
           ))}
         </div>
-        <div
-          role="tabpanel"
-          id={`home-panel-${tab}`}
-          aria-labelledby={`home-tab-${tab}`}
-          className="rounded-b-lg border border-t-0 border-slate-200 bg-white p-4 shadow-sm sm:p-6"
-        >
-          {tab === 'tasks' && <TaskListTab modes={modes} />}
-          {tab === 'quick-start' && <QuickStartTab modes={modes} modesFailed={modesFailed} />}
-        </div>
+        {/* Every panel stays mounted, so a tab keeps its data and filters while another tab is open. */}
+        {TABS.map(({ key }) => (
+          <div
+            key={key}
+            role="tabpanel"
+            id={`home-panel-${key}`}
+            aria-labelledby={`home-tab-${key}`}
+            hidden={tab !== key}
+            className="rounded-b-lg border border-t-0 border-slate-200 bg-white p-4 shadow-sm sm:p-6"
+          >
+            {key === 'tasks' && <TaskListTab modes={modes} />}
+            {key === 'quick-start' && <QuickStartTab modes={modes} modesFailed={modesFailed} />}
+          </div>
+        ))}
       </main>
     </div>
   );

@@ -54,6 +54,42 @@ describe('Task dialog (spec 003/R2, UI)', () => {
     expect(postedBody(fetch)).toEqual({ mode: 'PRODUCT_SENSE', level: 'MID', taskId: 'task-3' });
   });
 
+  it('selects the first mode the app knows when the first mode of the task is not in GET /api/modes', async () => {
+    const task = { ...testTasks[2]!, modes: ['PRODUCT_SENSE', 'SYSTEM_DESIGN'] };
+    stubHome({ [AVAILABLE_URL]: () => jsonResponse(200, page([task])) });
+    renderHome();
+
+    const dialog = await openTask('3. Rezerwacja wizyt');
+
+    expect(within(dialog).getByRole('radio', { name: /System Design/ })).toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Rozpocznij sesję' })).toBeEnabled();
+  });
+
+  it('shows the generic error for a 400 that is not about the mode', async () => {
+    stubHome({
+      'POST /api/sessions': () => jsonResponse(400, { statusCode: 400, message: 'Validation failed', details: [] }),
+    });
+    renderHome();
+
+    const dialog = await openTask('1. Skracacz linków');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rozpocznij sesję' }));
+
+    expect(await within(dialog).findByText('Coś poszło nie tak. Spróbuj ponownie.')).toBeInTheDocument();
+  });
+
+  it('says the task does not support the mode when the API answers that 400', async () => {
+    stubHome({
+      'POST /api/sessions': () =>
+        jsonResponse(400, { statusCode: 400, message: 'The task does not support this mode' }),
+    });
+    renderHome();
+
+    const dialog = await openTask('1. Skracacz linków');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Rozpocznij sesję' }));
+
+    expect(await within(dialog).findByText('To zadanie nie obsługuje wybranego trybu.')).toBeInTheDocument();
+  });
+
   it('opens the active session when the create answers 409', async () => {
     stubHome({
       'POST /api/sessions': () => jsonResponse(409, { statusCode: 409, message: 'x', activeSessionId: 'active-1' }),

@@ -18,13 +18,17 @@ interface TaskDialogProps {
  */
 export function TaskDialog({ task, modes, onClose }: TaskDialogProps) {
   const taskModes = (modes?.modes ?? []).filter((mode) => task.modes.includes(mode.key));
-  const [mode, setMode] = useState(task.modes[0] ?? '');
+  const [mode, setMode] = useState('');
   const { start, busy, error } = useStartSession();
   const dialog = useRef<HTMLDivElement>(null);
-  const chosen = taskModes.find((candidate) => candidate.key === mode);
+  // Until the user picks a mode, the first mode of the task that the app knows is chosen.
+  const chosen = taskModes.find((candidate) => candidate.key === mode) ?? taskModes[0];
 
   useEffect(() => {
     dialog.current?.focus();
+  }, []);
+
+  useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
     document.addEventListener('keydown', closeOnEscape);
     return () => document.removeEventListener('keydown', closeOnEscape);
@@ -32,7 +36,7 @@ export function TaskDialog({ task, modes, onClose }: TaskDialogProps) {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    start({ mode, level: task.level, taskId: task.id });
+    if (chosen) start({ mode: chosen.key, level: task.level, taskId: task.id });
   };
 
   return (
@@ -57,7 +61,7 @@ export function TaskDialog({ task, modes, onClose }: TaskDialogProps) {
           <fieldset className="mt-5">
             <legend className="text-sm font-semibold text-slate-700">Tryb</legend>
             {modes ? (
-              <ModeChoice name="task-dialog-mode" modes={taskModes} value={mode} onChange={setMode} />
+              <ModeChoice name="task-dialog-mode" modes={taskModes} value={chosen?.key ?? ''} onChange={setMode} />
             ) : (
               <p className="mt-2 text-sm text-slate-500">Ładowanie…</p>
             )}

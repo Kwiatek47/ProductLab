@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api, ApiError, type CreateSessionInput } from '../api';
 
+/** Message of the API's 400 for a task without the chosen mode (docs/api.md, POST /api/sessions). */
+const MODE_NOT_SUPPORTED = 'The task does not support this mode';
+
 export const startMessages = {
   noTask: 'Brak zadań dla tego trybu i poziomu.',
   taskGone: 'To zadanie nie jest już dostępne. Odśwież listę.',
@@ -32,7 +35,7 @@ export function useStartSession() {
           void navigate(`/sessions/${reason.body.activeSessionId}`);
         } else if (reason.status === 404) {
           setError(input.taskId ? startMessages.taskGone : startMessages.noTask);
-        } else if (reason.status === 400 && input.taskId) {
+        } else if (reason.status === 400 && reason.body?.message === MODE_NOT_SUPPORTED) {
           setError(startMessages.modeNotSupported);
         } else {
           setError(startMessages.unknown);

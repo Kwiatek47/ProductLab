@@ -93,6 +93,14 @@ describe('GET /api/sessions (real PostgreSQL)', () => {
     expect(response.body).toMatchObject({ details: [{ field: 'status' }] });
   });
 
+  it('returns 400, not 500, for a page number above 10000', async () => {
+    const user = await registerUser(app);
+
+    const response = await list(user, '?page=1000000000000000000&limit=100').expect(400);
+
+    expect(response.body).toMatchObject({ details: [{ field: 'page', message: 'must be at most 10000' }] });
+  });
+
   it('returns 401 without login', async () => {
     await request(app.getHttpServer()).get('/api/sessions').expect(401);
   });

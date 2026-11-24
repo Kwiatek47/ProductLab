@@ -7,6 +7,7 @@ export class PageQuery {
   @Type(() => Number)
   @IsInt({ message: 'must be an integer' })
   @Min(1, { message: 'must be at least 1' })
+  @Max(10000, { message: 'must be at most 10000' })
   page?: number;
 
   @IsOptional()
