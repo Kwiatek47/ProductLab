@@ -505,4 +505,116 @@ describe('HarnessService', () => {
       expect(agentTexts()).toEqual(['Od czego zaczniesz?']);
     });
   });
+
+  describe('recording (spec 006/R5)', () => {
+    const minute = 60_000;
+    const apiBoard: Board = {
+      nodes: [{ id: 'n1', type: 'service', position: { x: 0, y: 0 }, data: { text: 'API' } }],
+      edges: [],
+    };
+
+    /** The first question is asked and the board has a new element, so a board change turn has work. */
+    async function readyForBoardTurn(): Promise<void> {
+      llm.reply(interviewerReply('Od czego zaczniesz?'));
+      await harness.handle('s1', { type: 'start' });
+      events.length = 0;
+      sessions.setBoard(apiBoard);
+    }
+
+    /** Waits until the turn reached the interviewer call. */
+    async function untilThinking(): Promise<void> {
+      while (!harness.isThinking('s1')) await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+
+    it('knows while the user records, and forgets it when the recording ends', () => {
+      harness.setRecording('s1', true);
+      expect(harness.isRecording('s1')).toBe(true);
+      expect(harness.isRecording('s2')).toBe(false);
+
+      harness.setRecording('s1', false);
+
+      expect(harness.isRecording('s1')).toBe(false);
+    });
+
+    it('forgets a recording after 65 seconds, so a lost client cannot block the agent', () => {
+      harness.setRecording('s1', true);
+
+      clock.advance(65_000);
+      expect(harness.isRecording('s1')).toBe(true);
+      clock.advance(1);
+
+      expect(harness.isRecording('s1')).toBe(false);
+    });
+
+    it('still answers a user message while the user records', async () => {
+      harness.setRecording('s1', true);
+      sessions.addUserMessage('Typed while recording');
+
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(sessions.saved).toHaveLength(1);
+    });
+
+    it('takes no board change turn while the user records, and tries again after the recording', async () => {
+      await readyForBoardTurn();
+      harness.setRecording('s1', true);
+      harness.boardChanged('s1');
+
+      clock.advance(10_000);
+      await clock.settle();
+      expect(llm.requests).toHaveLength(1);
+      expect(events).toEqual([]);
+
+      harness.setRecording('s1', false);
+      llm.reply(interviewerReply('Co robi API?'));
+      clock.advance(20_000);
+      await clock.settle();
+
+      expect(llm.requests).toHaveLength(2);
+      expect(llm.requests[1]?.messages.at(-1)?.content).toContain('- added service "API"');
+      expect(agentTexts()).toEqual(['Co robi API?']);
+    });
+
+    it('drops a board change answer when the user starts recording during the call', async () => {
+      await readyForBoardTurn();
+      const slow = deferred<string>();
+      llm.reply(slow.promise);
+      harness.boardChanged('s1');
+      clock.advance(10_000);
+      await untilThinking();
+
+      harness.setRecording('s1', true);
+      slow.resolve(interviewerReply('Too late'));
+      await clock.settle();
+
+      expect(agentTexts()).toEqual([]);
+      expect(sessions.saved).toHaveLength(1);
+      expect(harness.isThinking('s1')).toBe(false);
+    });
+
+    it('still gives a due requirement when the user starts recording during a board change turn', async () => {
+      // As in "planned requirements": with 2 requirements the first one is due after 1/3 of the time.
+      sessions.turn.requirements = [
+        { id: 'r1', text: 'Linki wygasają po 30 dniach.', released: false },
+        { id: 'r2', text: 'Liczba kliknięć każdego linku.', released: false },
+      ];
+      sessions.addUserMessage('Pierwsza odpowiedź');
+      sessions.addUserMessage('Druga odpowiedź');
+      sessions.turn.messages.push({ role: 'AGENT', text: 'Narysuj to.' });
+      sessions.setBoard(apiBoard);
+      const slow = deferred<string>();
+      llm.reply(slow.promise);
+      clock.advance(5 * minute);
+      harness.boardChanged('s1');
+      clock.advance(10_000);
+      await untilThinking();
+
+      harness.setRecording('s1', true);
+      slow.resolve(interviewerReply('Nowe wymaganie jest na liście.'));
+      await clock.settle();
+
+      expect(events.flatMap((event) => (event.type === 'requirement:new' ? [event.payload.id] : []))).toEqual(['r1']);
+      expect(agentTexts()).toEqual(['Nowe wymaganie jest na liście.']);
+    });
+  });
 });

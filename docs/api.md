@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update` and `session:end` with `message:new`, `agent:thinking`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions` (without scores), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -181,14 +181,15 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 | `session:start` | none | Starts the conversation. Only allowed in status `CREATED`. The acknowledgement data is the full state after the start. |
 | `board:update` | `{ phaseId, version, nodes, edges }` | Full board state of the current phase, sent 0.5 seconds after the last change. Only the next version is accepted. The acknowledgement data is `{ phaseId, version }`. |
 | `message:send` | `{ text }` (1 to 2000 characters, not only spaces) | Text message. Only allowed in `IN_PROGRESS`. The acknowledgement data is the stored message, the same as in `message:new`. |
-| `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
-| `voice:output` | `enabled` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. |
+| `voice:send` | `{ audio, mimeType, durationMs }` | Recording from the talk button. The server converts it to text. See "Voice". |
+| `voice:output` | `{ enabled }` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. The acknowledgement data is `{ enabled }`. |
+| `voice:recording` | `{ active }` (true or false) | The user pressed (`true`) or released without sending (`false`) the talk button. While the user records, the agent takes no own-initiative turn. |
 | `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
 | `session:end` | none (a payload with fields gives `VALIDATION_FAILED`) | The user ends the session. Only allowed in `IN_PROGRESS`. The acknowledgement data is the full state after the end: status `EVALUATING`, or `ABANDONED` when the session has no user message and no board element. |
 
 The server detects silence and timers itself. The client does not send them.
 
-`session:start`, `message:send`, `board:update` and `session:end` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
+`session:start`, `message:send`, `board:update`, `session:end` and the `voice:*` events need an earlier `session:join` on the same connection, else `INVALID_STATE`.
 
 The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R17). The live boards are saved to PostgreSQL first. Both send `session:status` to every connection of the session. A running agent answer is then dropped.
 
@@ -199,7 +200,16 @@ The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R
 - Only the current phase of an `IN_PROGRESS` session can change. Otherwise the answer is `INVALID_STATE`.
 - The server keeps the board in Redis and saves it to PostgreSQL 30 seconds after the first unsaved change. A change that is more than a move makes the agent take a turn 10 seconds after the last change (spec 005/R7). The server does not send the board to other connections.
 
-Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (null until T14) and `agentThinking`.
+Voice (spec 006):
+- `voice:send`: `audio` is binary (an `ArrayBuffer` from the browser) of 1 to 2,000,000 bytes. `mimeType` is `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/mpeg` or `audio/wav`, optionally with parameters such as `;codecs=opus`. `durationMs` is the recording length, an integer from 1 to 60000. Anything else gives `VALIDATION_FAILED`. The server cannot measure the audio length itself, so it trusts `durationMs` and limits the size.
+- `voice:send` is allowed only in `IN_PROGRESS` and not while the agent thinks (`INVALID_STATE`). The one exception: a recording that this connection announced with `voice:recording` before the agent began to think is accepted, so the user does not lose a long answer. When speech to text fails or finds no words, the error is `VOICE_FAILED` and no message is stored. Otherwise the acknowledgement data is the stored message with `source: VOICE`, the same as in `message:new`, and the agent takes a turn.
+- `voice:send` also ends the recording started by `voice:recording`. A closed connection ends it too. The server ignores a recording flag older than 65 seconds.
+- The server never stores or logs the audio. Only the text is stored.
+- While the user records, the harness starts no own turn (for example after a board change; the board change is tried again later). An own turn that was already running is dropped when it ends during a recording, unless it gives a new requirement: then its text is sent, without audio.
+- Without an ElevenLabs key on the server, `voiceAvailable` in the full state is `false`, `voice:send` gives `VOICE_FAILED` with message `Voice is not configured on the server`, and no `agent:audio` is sent.
+- `voice:output` is allowed only in `IN_PROGRESS`. The value lives in the live session state in Redis (key `live-session:<id>:voice-output`), so a new `session:join` returns it. A new session starts with the voice on. The session end and account delete remove the key.
+
+Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (null until T14), `agentThinking`, `voiceOutput` (the speaker switch, spec 006/R8) and `voiceAvailable` (false when the server has no voice provider). The acknowledgements of `session:start` and `session:end` have the same voice fields.
 
 ### Server to client
 
@@ -208,7 +218,7 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `session:state` | full session state | Not sent: the full state is the data of the `session:join` acknowledgement. The client joins again after a reconnect. |
 | `message:new` | `id`, `role` (`USER` or `AGENT`), `source` (`TEXT` or `VOICE`), `text`, `createdAt` | New message, including the text of the user's recording |
 | `agent:thinking` | `active` (true or false) | "Agent is thinking" indicator |
-| `agent:audio` | `messageId`, `audio` | Agent voice to play |
+| `agent:audio` | `messageId`, `audio` (binary), `mimeType` (`audio/mpeg`) | Agent voice of the message `messageId`, sent after its `message:new` when the speaker switch is on. No audio is made while the user records, and none if text to speech fails. The text always stays. |
 | `observation:new` | `id`, `phaseId`, `criterion` (criterion key of the phase), `criterionName` (Polish name), `sentiment` (`POSITIVE` or `NEGATIVE`), `text` (up to 120 characters), `createdAt` | Live note for the panel. Sent only when the session has live notes on. |
 | `requirement:new` | `id`, `text`, `phaseId` (phase in which it was released), `releasedAt` (ISO time) | New requirement for the list next to the board |
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |

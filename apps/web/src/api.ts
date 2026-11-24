@@ -231,6 +231,17 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   observations: ObservationView[];
   pendingPhaseProposal: null;
   agentThinking: boolean;
+  /** Speaker switch: the agent voice is on (spec 006/R8). */
+  voiceOutput: boolean;
+  /** False when the server has no voice provider: "Mów" and the speaker switch are disabled. */
+  voiceAvailable: boolean;
+}
+
+/** Payload of `agent:audio` (spec 006/R3). */
+export interface AgentAudio {
+  messageId: string;
+  audio: ArrayBuffer;
+  mimeType: string;
 }
 
 /** Body of POST /api/tasks (spec 002/R3). */

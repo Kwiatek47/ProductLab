@@ -8,12 +8,18 @@ import { Board, EMPTY_BOARD } from '../sessions/board';
 import { boardChanges, describeBoard } from './board-translator';
 import { buildInterviewerRequest } from './context-builder';
 import { coveredExpectedTopics, uncoveredTopics } from './covered-topics';
-import { interviewHint, TurnTrigger } from './interview-plan';
+import { interviewHint, isOwnInitiative, TurnTrigger } from './interview-plan';
 import { InterviewSessions, TurnData } from './interview-sessions';
 import { InterviewerAnswer, Interviewer } from './interviewer';
 import { OwnTurnTriggers } from './own-turn-triggers';
 import { dueRequirement } from './requirement-release';
 import { SessionQueue } from './session-queue';
+
+/**
+ * A recording lasts at most 60 seconds (spec 006/R1). After this time the
+ * flag is ignored, so a client that never ends a recording cannot block the agent.
+ */
+const RECORDING_LIMIT_MILLISECONDS = 65_000;
 
 /** An event on the session queue. Silence (iteration 2) and the phase timer (T14) come later. */
 export interface HarnessEvent {
@@ -55,6 +61,8 @@ export class HarnessService {
    * board as added. One API instance (architecture.md, "Scaling path").
    */
   private readonly seenBoards = new Map<string, SeenBoard>();
+  /** Sessions whose user records now, with the start time of the recording. */
+  private readonly recordingSince = new Map<string, number>();
 
   constructor(
     private readonly sessions: InterviewSessions,
@@ -97,11 +105,27 @@ export class HarnessService {
     this.thinking.delete(sessionId);
     this.ownTurns.forget(sessionId);
     this.seenBoards.delete(sessionId);
+    this.recordingSince.delete(sessionId);
   }
 
   /** True while an interviewer call of the session runs (spec 005/R10). */
   isThinking(sessionId: string): boolean {
     return this.thinking.has(sessionId);
+  }
+
+  /** The user started or ended a recording (spec 006/R5). */
+  setRecording(sessionId: string, active: boolean): void {
+    if (active) this.recordingSince.set(sessionId, this.clock.now());
+    else this.recordingSince.delete(sessionId);
+  }
+
+  /** True while the user records. The agent takes no own-initiative turn then (spec 006/R5). */
+  isRecording(sessionId: string): boolean {
+    const since = this.recordingSince.get(sessionId);
+    if (since === undefined) return false;
+    if (this.clock.now() - since <= RECORDING_LIMIT_MILLISECONDS) return true;
+    this.recordingSince.delete(sessionId);
+    return false;
   }
 
   private async takeTurn(sessionId: string, event: HarnessEvent, signal: AbortSignal): Promise<void> {
@@ -112,6 +136,12 @@ export class HarnessService {
       if (!phase) throw new Error(`Unknown phase ${turn.phase.key}`);
 
       const trigger = effectiveTrigger(event.type, turn);
+      // No own turn while the user records (spec 006/R5). The board change is
+      // tried again later; a turn that answers the user still runs.
+      if (isOwnInitiative(trigger) && this.isRecording(sessionId)) {
+        if (trigger === 'board-change') this.ownTurns.boardChanged(sessionId);
+        return;
+      }
       const previous = this.seenBoard(sessionId, turn.phase.id);
       // An own turn with nothing new on the board, for example after a move only, makes no call.
       if (trigger === 'board-change' && boardChanges(turn.board, previous).length === 0) return;
@@ -146,6 +176,12 @@ export class HarnessService {
       });
       // Undefined: a newer event arrived during the call, so this answer is dropped (spec 005/R4).
       if (!result) return;
+      // The user started recording during the call: the agent must not speak on its own now (spec 006/R5).
+      // A turn that gives a new requirement still runs; the gateway makes no audio during a recording.
+      if (isOwnInitiative(trigger) && !release && this.isRecording(sessionId)) {
+        if (trigger === 'board-change') this.ownTurns.boardChanged(sessionId);
+        return;
+      }
       if (result.fallback) this.logger.warn(`Session ${sessionId}: the interviewer failed twice, fallback sent`);
 
       this.seenBoards.set(sessionId, { phaseId: turn.phase.id, board: turn.board });

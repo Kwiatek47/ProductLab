@@ -88,6 +88,8 @@ export const createdState: SessionState = {
   observations: [],
   pendingPhaseProposal: null,
   agentThinking: false,
+  voiceOutput: true,
+  voiceAvailable: true,
 };
 
 /** The same session after "Zaczynamy". */

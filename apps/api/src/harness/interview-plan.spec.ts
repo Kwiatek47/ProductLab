@@ -1,5 +1,5 @@
 import { SYSTEM_DESIGN_PHASE } from '../catalog/definitions';
-import { interviewHint } from './interview-plan';
+import { interviewHint, isOwnInitiative } from './interview-plan';
 
 const start = Date.parse('2026-11-24T10:00:00Z');
 const minute = 60_000;
@@ -85,5 +85,12 @@ describe('interviewHint', () => {
     expect(hint).toContain('changed the board');
     expect(hint).not.toContain('empty "say"');
     expect(hint).toContain('"Links expire after 30 days."');
+  });
+});
+
+describe('isOwnInitiative', () => {
+  it('is false for the turns the user causes: the start and a user message', () => {
+    expect(isOwnInitiative('start')).toBe(false);
+    expect(isOwnInitiative('user-message')).toBe(false);
   });
 });

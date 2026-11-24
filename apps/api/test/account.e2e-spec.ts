@@ -11,7 +11,7 @@ import { PrismaService } from '../src/prisma/prisma.service';
 import { REDIS } from '../src/redis/redis.module';
 import { coveredTopicsKey } from '../src/sessions/covered-topics.store';
 import { liveBoardKey } from '../src/sessions/live-board.store';
-import { liveSessionKey, SessionStateStore } from '../src/sessions/session-state.store';
+import { liveSessionKey, SessionStateStore, voiceOutputKey } from '../src/sessions/session-state.store';
 import { SessionsService } from '../src/sessions/sessions.service';
 import { createTestApp, uniqueClientIp } from './test-app';
 import { registerUser, TEST_PASSWORD, TestUser } from './users';
@@ -143,6 +143,8 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       edges: [],
     });
     expect(board).toEqual({ ok: true, data: { phaseId: phase.id, version: 1 } });
+    // The speaker switch off (spec 006/R8): the delete must remove `live-session:<sessionId>:voice-output` too.
+    expect(await send(socket, 'voice:output', { enabled: false })).toEqual({ ok: true, data: { enabled: false } });
     // A released requirement. The release by time is tested in requirements-notes.e2e-spec.ts.
     await prisma.requirement.updateMany({ where: { sessionId }, data: { sessionPhaseId: phase.id, releasedAt: new Date() } });
     return sessionId;
@@ -273,7 +275,12 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       expect(ids.observationIds).toHaveLength(1);
       expect(ids.requirementIds.length).toBeGreaterThanOrEqual(1);
       expect(await redisKeysOf(ids)).toEqual(
-        expect.arrayContaining([liveSessionKey(sessionId), liveBoardKey(sessionId), coveredTopicsKey(sessionId)]),
+        expect.arrayContaining([
+          liveSessionKey(sessionId),
+          liveBoardKey(sessionId),
+          coveredTopicsKey(sessionId),
+          voiceOutputKey(sessionId),
+        ]),
       );
       const disconnected = new Promise<string>((resolve) => socket.once('disconnect', resolve));
 

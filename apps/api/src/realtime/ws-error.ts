@@ -7,6 +7,7 @@ export type WsErrorCode =
   | 'NOT_FOUND'
   | 'VALIDATION_FAILED'
   | 'INVALID_STATE'
+  | 'VOICE_FAILED'
   | 'STALE_BOARD_VERSION'
   | 'INTERNAL_ERROR';
 

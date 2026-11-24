@@ -12,6 +12,7 @@ import { RedisModule } from './redis/redis.module';
 import { SessionsModule } from './sessions/sessions.module';
 import { AccountModule } from './account/account.module';
 import { UsersModule } from './users/users.module';
+import { VoiceModule } from './voice/voice.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { UsersModule } from './users/users.module';
     RedisModule,
     EventsModule,
     LlmModule,
+    VoiceModule,
     UsersModule,
     AuthModule,
     AccountModule,

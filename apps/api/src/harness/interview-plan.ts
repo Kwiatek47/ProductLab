@@ -3,6 +3,14 @@ import { PhaseDefinition } from '../catalog/definitions';
 /** Why the agent takes a turn. T07 adds the timers. */
 export type TurnTrigger = 'start' | 'user-message' | 'board-change';
 
+/** Turns the user caused. Every other trigger is an own-initiative turn of the agent. */
+const USER_TRIGGERS: ReadonlySet<TurnTrigger> = new Set<TurnTrigger>(['start', 'user-message']);
+
+/** True for a turn the agent takes on its own, for example after a board change or silence. */
+export function isOwnInitiative(trigger: TurnTrigger): boolean {
+  return !USER_TRIGGERS.has(trigger);
+}
+
 export interface PlanInput {
   trigger: TurnTrigger;
   phase: PhaseDefinition;
