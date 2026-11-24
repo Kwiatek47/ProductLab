@@ -95,7 +95,6 @@ graph LR
   T20 --> T25
   T21 --> T25
   T22 --> T25
-  T24 --> T25
   classDef done fill:#D1FADF,stroke:#039855,color:#054F31
   classDef ready fill:#DBE4FF,stroke:#2448D8,color:#102A83
   classDef blocked fill:#F2F4F7,stroke:#98A2B3,color:#344054
@@ -146,7 +145,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 
 ## AFK and HITL
 
-- **HITL (4)**: T02 choose AI models and set keys; T03 choose deployment target (done: no target for now); T23 deploy step (deferred until a target exists); T24 trial of 10 sessions with real AI.
+- **HITL (4)**: T02 choose AI models and set keys; T03 choose deployment target (done: no target for now); T23 deploy step (deferred until a target exists); T24 trial of 10 sessions with real AI (deferred with T02, does not block T25).
 - **Human gates that are not tickets**: the author approves each spec (status `approved`) before its tickets become `Ready`; the author says yes to merging into `main` at the start of each `/implement-spec` run, and to every push.
 - **AFK (21)**: all other tickets.
 
@@ -192,6 +191,6 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | [T21](tickets/T21-cache.md) | Cache for modes and task lists | 002/US1, 002/US2 | AFK | T09, T10, T18 | T25 | 5 | W5-A | Blocked |
 | [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Blocked |
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
-| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | T25 | 4 | W4-B | Blocked |
-| [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22, T24 | - | 6 | W6-A | Blocked |
+| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | Blocked |
+| [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Blocked |
 <!-- dag:table:end -->

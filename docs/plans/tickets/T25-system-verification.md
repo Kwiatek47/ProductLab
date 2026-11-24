@@ -6,7 +6,7 @@ status: todo
 iteration: 2
 wave: 6
 group: W6-A
-blocked_by: [T11, T15, T16, T17, T20, T21, T22, T24]
+blocked_by: [T11, T15, T16, T17, T20, T21, T22]
 specs: ["001", "002", "003", "004", "005", "006", "007", "008"]
 stories: []
 integration: "I3 System verified"

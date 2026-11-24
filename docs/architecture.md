@@ -250,7 +250,7 @@ The core runs one API instance. These interfaces allow a later change without to
 
 The author decides these. Do not assume an answer. Record the decision in this file.
 
-- OpenAI and ElevenLabs models. Ticket T02 in the execution plan.
+- OpenAI and ElevenLabs models. Ticket T02 in the execution plan. Deferred by the author on 2026-11-24: code reads model names and keys from environment variables, and tests use fakes.
 
 ## Decision log
 
@@ -263,3 +263,4 @@ The author decides these. Do not assume an answer. Record the decision in this f
 | 2026-11-24 | Libraries accepted by the author: `@node-rs/argon2` (password hashing), `class-validator` and `class-transformer` (input validation), `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io` and `socket.io-client` (WebSocket). |
 | 2026-11-24 | `web` uses React Router for URL routes. |
 | 2026-11-24 | No deployment target in iterations 1 and 2. Everything runs locally with `docker compose up`. T23 (deploy step) waits until the author chooses a target. |
+| 2026-11-24 | The choice of AI models (T02) is deferred. The trial with real AI (T24) waits for it and no longer blocks T25. |

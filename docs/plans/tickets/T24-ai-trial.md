@@ -14,6 +14,8 @@ integration: "I2 Real AI quality"
 
 # T24: Trial of 10 sessions with real AI
 
+Deferred on 2026-11-24: the author deferred the model choice (T02). This ticket waits for T02 and does not block T25. Without it, integration point I2 stays open.
+
 ## Goal
 
 The interviewer and the evaluator work well with the chosen models before the final verification. architecture.md, "Risks", asks for about 10 scripted sessions.
