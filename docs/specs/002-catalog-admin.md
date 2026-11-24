@@ -1,6 +1,6 @@
 # 002: Catalog and admin panel
 
-- Status: `draft`
+- Status: `approved`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F3 (catalog part)
 - Requirements from [requirements.md](../requirements.md): FR3, FR5 (task list), NFR8, NFR9

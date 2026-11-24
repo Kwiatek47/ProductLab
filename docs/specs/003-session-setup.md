@@ -1,6 +1,6 @@
 # 003: Session setup
 
-- Status: `draft`
+- Status: `approved`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F2, F3
 - Requirements from [requirements.md](../requirements.md): FR4, FR5, NFR11, NFR12

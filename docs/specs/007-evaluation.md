@@ -1,6 +1,6 @@
 # 007: Session evaluation
 
-- Status: `draft`
+- Status: `approved`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F7
 - Requirements from [requirements.md](../requirements.md): FR10 (evaluation part), FR11, NFR6, NFR17

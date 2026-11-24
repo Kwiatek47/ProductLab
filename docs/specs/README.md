@@ -33,13 +33,13 @@ Only the project author changes the status to `approved`.
 
 | No. | Feature | Status |
 |---|---|---|
-| [001](001-auth.md) | Account and login | `draft` |
-| [002](002-catalog-admin.md) | Catalog and admin panel | `draft` |
-| [003](003-session-setup.md) | Session setup | `draft` |
-| [004](004-whiteboard.md) | Whiteboard | `draft` |
-| [005](005-live-interview.md) | Live interview | `draft` |
-| [006](006-voice.md) | Voice conversation | `draft` |
-| [007](007-evaluation.md) | Session evaluation | `draft` |
-| [008](008-history-progress.md) | History and progress | `draft` |
+| [001](001-auth.md) | Account and login | `approved` |
+| [002](002-catalog-admin.md) | Catalog and admin panel | `approved` |
+| [003](003-session-setup.md) | Session setup | `approved` |
+| [004](004-whiteboard.md) | Whiteboard | `approved` |
+| [005](005-live-interview.md) | Live interview | `approved` |
+| [006](006-voice.md) | Voice conversation | `approved` |
+| [007](007-evaluation.md) | Session evaluation | `approved` |
+| [008](008-history-progress.md) | History and progress | `approved` |
 
 Tickets that implement these specs are in [../plans/execution-plan.md](../plans/execution-plan.md).
