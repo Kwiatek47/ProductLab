@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-23: draft, no code yet. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me` and the WebSocket login check. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -46,6 +46,20 @@ Response 200: `{ "status": "ok", "database": "up", "redis": "up" }`. Response 50
 | PUT | `/api/users/:id/role` | Change the role of another user: `role` (`USER` or `ADMIN`) | 200, 400, 401, 403, 404, 409 own role |
 
 `/api/users` and `/api/users/:id/role` need the `ADMIN` role. An admin cannot change their own role, so the app always keeps at least one admin.
+
+Login cookie (spec 001/R4):
+- Name `productlab_session`. The value is only the login session id. Flags: `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age=604800` (7 days).
+- Register and login set it. Every authenticated request sends it again with a new `Max-Age`, because the login session is extended to 7 days. Logout clears it with `Max-Age=0`.
+- Register or login with the cookie of an existing login session deletes that login session first.
+
+Bodies:
+- `POST /api/auth/register` takes `{ email, password, displayName }`. Email is a valid email, stored in lower case. Password has 8 to 72 characters. Display name has 1 to 40 characters.
+- `POST /api/auth/login` takes `{ email, password }`.
+- Register (201), login (200) and `GET /api/auth/me` (200) return the user: `{ id, email, displayName, role, defaultLanguage }`. `role` is `USER` or `ADMIN`, `defaultLanguage` is `PL` or `EN`.
+- Login with a wrong email or a wrong password returns the same 401: message `Wrong email or password`.
+- A protected endpoint without a valid login session returns 401 with message `Login required`.
+- Register with a taken email returns 409 with message `Email is already taken`.
+- A 400 has one `details` entry per bad field. An unknown field has the message `is not allowed`.
 
 ### Catalog
 
@@ -94,7 +108,8 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 
 Library: Socket.IO. NestJS supports it directly. Reconnection and delivery acknowledgements are built in.
 
-- The connection uses the same login cookie as REST. There is no separate login.
+- The connection uses the same login cookie as REST. There is no separate login. Without a valid login session the server refuses the handshake: the client gets `connect_error` with `data: { code: "UNAUTHORIZED", message: "Login required" }`.
+- Logout, or a new login with the same cookie, closes the open connections of that login session. The client gets `disconnect` with the reason `io server disconnect`.
 - Every client event gets an acknowledgement: `{ ok: true, data? }` or `{ ok: false, error: { code, message } }`.
 - Payloads are validated with the same rules as REST.
 
