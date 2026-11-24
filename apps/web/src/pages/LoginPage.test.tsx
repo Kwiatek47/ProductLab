@@ -36,6 +36,28 @@ describe('LoginPage', () => {
       expect(onLoggedIn).not.toHaveBeenCalled();
     });
 
+    it('shows a Polish message when there are too many login attempts', async () => {
+      stubFetch({
+        'POST /api/auth/login': () =>
+          jsonResponse(429, {
+            statusCode: 429,
+            error: 'Too Many Requests',
+            message: 'Too many login attempts',
+          }),
+      });
+      const onLoggedIn = vi.fn();
+      render(<LoginPage onLoggedIn={onLoggedIn} />);
+
+      type('E-mail', 'anna@example.com');
+      type('Hasło', 'correct horse 42');
+      fireEvent.click(screen.getByRole('button', { name: 'Zaloguj się' }));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Za dużo prób logowania. Spróbuj ponownie za minutę.',
+      );
+      expect(onLoggedIn).not.toHaveBeenCalled();
+    });
+
     it('sends email and password and passes the user on', async () => {
       const fetch = stubFetch({ 'POST /api/auth/login': () => jsonResponse(200, testUser) });
       const onLoggedIn = vi.fn();

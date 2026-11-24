@@ -5,6 +5,7 @@ import { AuthController } from './auth.controller';
 import { AuthGuard } from './auth.guard';
 import { AuthService } from './auth.service';
 import { LoginSessionEvents } from './login-session-events';
+import { LoginRateLimitStore } from './login-rate-limit.store';
 import { LoginSessionStore } from './login-session.store';
 
 @Module({
@@ -13,6 +14,7 @@ import { LoginSessionStore } from './login-session.store';
   providers: [
     AuthService,
     LoginSessionStore,
+    LoginRateLimitStore,
     LoginSessionEvents,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

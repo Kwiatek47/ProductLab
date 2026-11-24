@@ -13,6 +13,7 @@ const messages = {
   passwordMissing: 'Podaj hasło.',
   wrongCredentials: 'Nieprawidłowy e-mail lub hasło.',
   emailTaken: 'Ten adres e-mail jest już zajęty.',
+  tooManyAttempts: 'Za dużo prób logowania. Spróbuj ponownie za minutę.',
   offline: 'Brak połączenia z serwerem.',
   unknown: 'Coś poszło nie tak. Spróbuj ponownie.',
 };
@@ -42,6 +43,7 @@ function errorsFromApi(mode: Mode, error: unknown): Errors {
   if (!(error instanceof ApiError)) return { form: messages.offline };
   if (mode === 'login' && error.status === 401) return { password: messages.wrongCredentials };
   if (mode === 'register' && error.status === 409) return { email: messages.emailTaken };
+  if (mode === 'login' && error.status === 429) return { form: messages.tooManyAttempts };
   if (error.status === 400 && error.body?.details?.length) {
     const errors: Errors = {};
     for (const { field } of error.body.details) {
