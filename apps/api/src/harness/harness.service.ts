@@ -4,10 +4,16 @@ import { Clock } from '../common/clock';
 import { EventBus } from '../events/event-bus';
 import { LlmClient } from '../llm/llm.client';
 import { buildInterviewerRequest } from './context-builder';
-import { interviewHint, TurnTrigger } from './interview-plan';
+import { interviewHint, isOwnInitiative, TurnTrigger } from './interview-plan';
 import { InterviewSessions } from './interview-sessions';
 import { Interviewer } from './interviewer';
 import { SessionQueue } from './session-queue';
+
+/**
+ * A recording lasts at most 60 seconds (spec 006/R1). After this time the
+ * flag is ignored, so a client that never ends a recording cannot block the agent.
+ */
+const RECORDING_LIMIT_MILLISECONDS = 65_000;
 
 /** An event on the session queue. T06 and T07 add board changes, silence and timers. */
 export interface HarnessEvent {
@@ -29,6 +35,8 @@ export class HarnessService {
   );
   private readonly interviewer: Interviewer;
   private readonly thinking = new Set<string>();
+  /** Sessions whose user records now, with the start time of the recording. */
+  private readonly recordingSince = new Map<string, number>();
 
   constructor(
     private readonly sessions: InterviewSessions,
@@ -49,10 +57,26 @@ export class HarnessService {
     return this.thinking.has(sessionId);
   }
 
+  /** The user started or ended a recording (spec 006/R5). */
+  setRecording(sessionId: string, active: boolean): void {
+    if (active) this.recordingSince.set(sessionId, this.clock.now());
+    else this.recordingSince.delete(sessionId);
+  }
+
+  /** True while the user records. The agent takes no own-initiative turn then (spec 006/R5). */
+  isRecording(sessionId: string): boolean {
+    const since = this.recordingSince.get(sessionId);
+    if (since === undefined) return false;
+    if (this.clock.now() - since <= RECORDING_LIMIT_MILLISECONDS) return true;
+    this.recordingSince.delete(sessionId);
+    return false;
+  }
+
   private async takeTurn(sessionId: string, event: HarnessEvent, signal: AbortSignal): Promise<void> {
     try {
       const turn = await this.sessions.loadTurn(sessionId);
       if (!turn || turn.status !== 'IN_PROGRESS' || signal.aborted) return;
+      if (isOwnInitiative(event.type) && this.isRecording(sessionId)) return;
       const phase = findPhase(turn.phase.key);
       if (!phase) throw new Error(`Unknown phase ${turn.phase.key}`);
 

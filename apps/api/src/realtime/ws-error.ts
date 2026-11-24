@@ -6,6 +6,7 @@ export type WsErrorCode =
   | 'NOT_FOUND'
   | 'VALIDATION_FAILED'
   | 'INVALID_STATE'
+  | 'VOICE_FAILED'
   | 'INTERNAL_ERROR';
 
 export class WsError extends Error {

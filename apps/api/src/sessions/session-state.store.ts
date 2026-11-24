@@ -13,6 +13,8 @@ export interface LiveSessionState {
   currentPhaseOrder: number;
   phaseEndsAt: number;
   deadlineAt: number;
+  /** Speaker switch (spec 006/R8). Absent means on: a session starts with the agent voice on. */
+  voiceOutput?: boolean;
 }
 
 /** Where live session state lives. The core implementation is Redis (architecture.md, "Scaling path"). */

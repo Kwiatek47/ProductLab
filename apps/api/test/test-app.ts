@@ -8,6 +8,8 @@ import { Clock } from '../src/common/clock';
 import { Random } from '../src/common/random';
 import { FakeLlmClient } from '../src/llm/fake-llm.client';
 import { LlmClient } from '../src/llm/llm.client';
+import { FakeSpeechToText, FakeTextToSpeech } from '../src/voice/fake-voice.clients';
+import { SpeechToText, TextToSpeech } from '../src/voice/voice.clients';
 
 /** A clock that tests move forward by hand. */
 export class FakeClock implements Clock {
@@ -37,6 +39,9 @@ export interface TestOverrides {
   random?: Random;
   /** Default: a new FakeLlmClient. Tests never call the real OpenAI API. */
   llm?: LlmClient;
+  /** Default: new fakes. Tests never call the real ElevenLabs API. */
+  speechToText?: SpeechToText;
+  textToSpeech?: TextToSpeech;
 }
 
 /**
@@ -55,6 +60,8 @@ export async function createTestApp(
     builder = builder.overrideProvider(Random).useValue(overrides.random);
   }
   builder = builder.overrideProvider(LlmClient).useValue(overrides.llm ?? new FakeLlmClient());
+  builder = builder.overrideProvider(SpeechToText).useValue(overrides.speechToText ?? new FakeSpeechToText());
+  builder = builder.overrideProvider(TextToSpeech).useValue(overrides.textToSpeech ?? new FakeTextToSpeech());
   const moduleRef = await builder.compile();
   const app = moduleRef.createNestApplication<INestApplication<App>>();
   configureApp(app);

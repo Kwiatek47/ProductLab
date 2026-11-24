@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, and the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis). There is no board, clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, and the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis) and voice (`SpeechToText` and `TextToSpeech` with ElevenLabs over plain `fetch`, push-to-talk, agent audio, speaker switch). There is no board, clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief and the conversation, with the talk button and the speaker switch. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -149,7 +149,7 @@ Redis has 4 roles:
 - Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again.
 - Login rate limit: one sorted set of attempt times per client IP (`login-attempts:<ip>`), kept for 60 seconds. A Lua script checks and records an attempt in one step.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes.
-- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing.
+- Live session state: board, current phase, deadlines stored as timestamps, and the speaker switch (`voiceOutput`, absent means on). An API restart loses nothing. If Redis loses the state, it is rebuilt from PostgreSQL and the speaker switch is on again.
 
 Redis and PostgreSQL never talk to each other directly. The API server moves data between them in 4 situations:
 
@@ -228,6 +228,8 @@ Notes for the `api` tooling:
 
 - OpenAI and ElevenLabs keys exist only in `api`. The browser never receives them.
 - Without `OPENAI_API_KEY`, `api` starts with an offline interviewer that always asks the same fixed question and logs a warning. With the key, `OPENAI_INTERVIEWER_MODEL` is required. Tests always use `FakeLlmClient`.
+- Without `ELEVENLABS_API_KEY`, `api` starts with voice off and logs a warning: the full session state has `voiceAvailable: false`, recordings give `VOICE_FAILED`, and no agent audio is made. With the key, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_VOICE_PL` and `ELEVENLABS_VOICE_EN` are required. Tests always use `FakeSpeechToText` and `FakeTextToSpeech`.
+- The realtime gateway makes the agent audio: it listens to agent `message:new` events on the event bus and sends `agent:audio` after them. The harness only keeps the recording flag (`HarnessService.setRecording`, `isRecording`) and starts no own-initiative turn while the user records.
 - Only `api` talks to PostgreSQL and Redis.
 - Database access goes only through Prisma. Schema changes go only through Prisma migrations.
 - Secrets live in environment variables. The `.env` file is never committed. `.env.example` lists the variables without values.

@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
+import type { Language, MessageSource } from '../generated/prisma/client';
 import type { TurnData } from '../harness/interview-sessions';
 import type { PublicUser } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -133,12 +134,50 @@ export class SessionsService {
     return this.getState(userId, sessionId);
   }
 
-  /** Stores a text message of the user in the current phase (spec 005/R3, R19). Only IN_PROGRESS (409). */
-  async addUserMessage(userId: string, sessionId: string, text: string): Promise<MessageView> {
+  /**
+   * Stores a message of the user in the current phase (spec 005/R3, R19).
+   * `VOICE` marks the text of a recording (spec 006/R2). Only IN_PROGRESS (409).
+   */
+  async addUserMessage(
+    userId: string,
+    sessionId: string,
+    text: string,
+    source: MessageSource = 'TEXT',
+  ): Promise<MessageView> {
     const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
     if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
     const live = await this.liveState(session);
-    return this.saveMessage(live.currentPhaseId, 'USER', text);
+    return this.saveMessage(live.currentPhaseId, 'USER', text, source);
+  }
+
+  /** The language of an own session in progress: 404 for another user's session, 409 when not in progress. */
+  async languageOfRunning(userId: string, sessionId: string): Promise<Language> {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, userId },
+      select: { status: true, language: true },
+    });
+    if (!session) throw new NotFoundException('Session not found');
+    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
+    return session.language;
+  }
+
+  /**
+   * The speaker switch and the language of the agent voice (spec 006/R8).
+   * The switch is on unless the user turned it off in the live state.
+   */
+  async agentVoice(sessionId: string): Promise<{ enabled: boolean; language: Language } | undefined> {
+    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { language: true } });
+    if (!session) return undefined;
+    const live = await this.liveStates.get(sessionId);
+    return { enabled: live?.voiceOutput ?? true, language: session.language };
+  }
+
+  /** Turns the agent voice on or off for an own session in progress (spec 006/R8). */
+  async setVoiceOutput(userId: string, sessionId: string, enabled: boolean): Promise<void> {
+    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
+    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
+    const live = await this.liveState(session);
+    await this.liveStates.save({ ...live, voiceOutput: enabled });
   }
 
   /** Stores an agent message (spec 005/R19). Used by the harness. */
@@ -188,9 +227,14 @@ export class SessionsService {
     return rebuilt;
   }
 
-  private async saveMessage(phaseId: string, role: 'USER' | 'AGENT', text: string): Promise<MessageView> {
+  private async saveMessage(
+    phaseId: string,
+    role: 'USER' | 'AGENT',
+    text: string,
+    source: MessageSource = 'TEXT',
+  ): Promise<MessageView> {
     const message = await this.prisma.message.create({
-      data: { sessionPhaseId: phaseId, role, source: 'TEXT', text, createdAt: new Date(this.clock.now()) },
+      data: { sessionPhaseId: phaseId, role, source, text, createdAt: new Date(this.clock.now()) },
     });
     return toMessageView(message);
   }

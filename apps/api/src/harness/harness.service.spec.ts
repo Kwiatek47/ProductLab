@@ -4,6 +4,7 @@ import { deferred, FakeLlmClient, interviewerReply } from '../llm/fake-llm.clien
 import type { MessageView } from '../sessions/session-views';
 import { HarnessService } from './harness.service';
 import { FALLBACK_SENTENCES } from './interviewer';
+import type { TurnTrigger } from './interview-plan';
 import { InterviewSessions, TurnData } from './interview-sessions';
 
 const start = Date.parse('2026-11-24T10:00:00Z');
@@ -58,14 +59,16 @@ describe('HarnessService', () => {
   let llm: FakeLlmClient;
   let events: SessionEvent[];
   let harness: HarnessService;
+  let clock: FakeClock;
 
   beforeEach(() => {
+    clock = new FakeClock();
     sessions = new InMemorySessions();
     llm = new FakeLlmClient();
     const bus = new EventBus();
     events = [];
     bus.subscribe((_sessionId, event) => events.push(event));
-    harness = new HarnessService(sessions, llm, bus, new FakeClock());
+    harness = new HarnessService(sessions, llm, bus, clock);
   });
 
   function agentTexts(): string[] {
@@ -139,5 +142,47 @@ describe('HarnessService', () => {
     await harness.handle('unknown', { type: 'start' });
 
     expect(llm.requests).toHaveLength(0);
+  });
+
+  describe('recording (spec 006/R5)', () => {
+    it('knows while the user records, and forgets it when the recording ends', () => {
+      harness.setRecording('s1', true);
+      expect(harness.isRecording('s1')).toBe(true);
+      expect(harness.isRecording('s2')).toBe(false);
+
+      harness.setRecording('s1', false);
+
+      expect(harness.isRecording('s1')).toBe(false);
+    });
+
+    it('forgets a recording after 65 seconds, so a lost client cannot block the agent', () => {
+      harness.setRecording('s1', true);
+
+      clock.current += 65_000;
+      expect(harness.isRecording('s1')).toBe(true);
+      clock.current += 1;
+
+      expect(harness.isRecording('s1')).toBe(false);
+    });
+
+    it('still answers a user message while the user records', async () => {
+      harness.setRecording('s1', true);
+      sessions.addUserMessage('Typed while recording');
+
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(sessions.saved).toHaveLength(1);
+    });
+
+    it('starts no own-initiative turn while the user records', async () => {
+      harness.setRecording('s1', true);
+      // T06 and T07 add the own-initiative triggers (board change, silence, timers).
+      const ownInitiative = 'silence' as TurnTrigger;
+
+      await harness.handle('s1', { type: ownInitiative });
+
+      expect(llm.requests).toHaveLength(0);
+      expect(events).toEqual([]);
+    });
   });
 });
