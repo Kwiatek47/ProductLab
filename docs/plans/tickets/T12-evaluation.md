@@ -2,7 +2,7 @@
 id: T12
 title: Evaluation and result view
 type: AFK
-status: todo
+status: in-progress
 iteration: 1
 wave: 3
 group: W3-A

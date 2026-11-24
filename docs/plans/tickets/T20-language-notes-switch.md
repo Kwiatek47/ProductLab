@@ -2,7 +2,7 @@
 id: T20
 title: Conversation language and live notes switch
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 3
 group: W3-A
