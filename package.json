@@ -1,0 +1,11 @@
+{
+  "name": "productlab",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build"
+  }
+}

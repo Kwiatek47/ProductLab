@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+
+# pnpm runs install scripts only for these packages.
+onlyBuiltDependencies:
+  - '@prisma/engines'
+  - esbuild
+  - prisma
+
+# Install scripts we do not need. Listed to silence the pnpm warning.
+ignoredBuiltDependencies:
+  - '@parcel/watcher'

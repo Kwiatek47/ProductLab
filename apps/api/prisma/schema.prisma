@@ -1,0 +1,12 @@
+// Data model: docs/architecture.md, section "Data model".
+// Change it only with a new migration: pnpm --filter api prisma:migrate
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
