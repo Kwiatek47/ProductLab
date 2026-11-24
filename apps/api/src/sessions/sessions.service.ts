@@ -48,8 +48,10 @@ export class SessionsService {
       if (active) {
         throw new ConflictException({ message: 'An active session exists', activeSessionId: active.id });
       }
-      // The draw runs on the transaction connection: a second pool connection could deadlock under load.
-      const task = await this.catalog.drawTask(user.id, mode.key, dto.level, tx);
+      // The task reads run on the transaction connection: a second pool connection could deadlock under load.
+      const task = dto.taskId
+        ? await this.catalog.chosenTask(dto.taskId, mode.key, tx)
+        : await this.catalog.drawTask(user.id, mode.key, dto.level, tx);
       if (!task) throw new NotFoundException('no task');
       return tx.session.create({
         data: {
