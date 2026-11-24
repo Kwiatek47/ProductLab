@@ -33,8 +33,8 @@ Values marked "(proposed)" were proposed on 2026-11-23 and are not yet confirmed
 | NFR4 | Scale | 10 concurrent sessions on one `api` instance. |
 | NFR5 | Reliability | Messages and live notes are never lost. After a crash, the board loses at most 30 s of work. |
 | NFR6 | Reliability | AI failure: one retry, then a fallback sentence. The session continues. |
-| NFR7 | Security | Passwords are hashed with bcrypt or argon2. The login cookie is `httpOnly`, `Secure` and `SameSite=Lax`. |
-| NFR8 | Security | Every REST and WebSocket input is validated. Login limit: 5 attempts per minute per IP (proposed). |
+| NFR7 | Security | Passwords are hashed with argon2. The login cookie is `httpOnly`, `Secure` and `SameSite=Lax`. |
+| NFR8 | Security | Every REST and WebSocket input is validated. Login limit: 5 attempts per minute per IP. |
 | NFR9 | Security | API keys exist only in `api` and in environment variables. A resource of another user returns 404. |
 | NFR10 | Privacy | Voice recordings are not stored. A user can delete all their data. |
 | NFR11 | Usability | The interface is in Polish. Validation errors appear next to the field. Every action gives feedback. |

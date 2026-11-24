@@ -37,11 +37,11 @@ Response 200: `{ "status": "ok", "database": "up", "redis": "up" }`. Response 50
 | Method | Path | What it does | Codes |
 |---|---|---|---|
 | POST | `/api/auth/register` | Register: email, password, display name | 201, 400, 409 email taken |
-| POST | `/api/auth/login` | Log in, set the cookie | 200, 400, 401 wrong credentials |
+| POST | `/api/auth/login` | Log in, set the cookie | 200, 400, 401 wrong credentials, 429 more than 5 attempts per minute from one IP |
 | POST | `/api/auth/logout` | Log out, delete the login session | 204 |
 | GET | `/api/auth/me` | Current user | 200, 401 |
 | PUT | `/api/users/me` | Update profile: display name, default conversation language | 200, 400, 401 |
-| DELETE | `/api/users/me` | Delete the account and all its data | 204, 401 |
+| DELETE | `/api/users/me` | Delete the account and all its data | 204, 401, 409 the only admin |
 | GET | `/api/users` | User list for the admin: id, display name, email, role, created date, number of sessions | 200, 401, 403 |
 | PUT | `/api/users/:id/role` | Change the role of another user: `role` (`USER` or `ADMIN`) | 200, 400, 401, 403, 404, 409 own role |
 
