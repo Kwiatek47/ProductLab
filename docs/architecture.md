@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: `apps/api` and `apps/web` are skeletons with a health check, and CI/CD works. No product feature exists yet. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check and accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check). `apps/web` has the login page and a home page placeholder. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 

@@ -10,3 +10,25 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Language {
+  PL
+  EN
+}
+
+/// Account (spec 001). The email is stored in lower case, so it is unique without regard to letter case.
+model User {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  passwordHash    String
+  displayName     String
+  role            Role     @default(USER)
+  defaultLanguage Language @default(PL)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}

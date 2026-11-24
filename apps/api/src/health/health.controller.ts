@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
 import { Redis } from 'ioredis';
+import { Public } from '../auth/auth.decorators';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS } from '../redis/redis.module';
 
@@ -12,6 +13,7 @@ export interface HealthResponse {
 }
 
 /** Used by Docker health checks and the CI smoke test. Contract: docs/api.md. */
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(
