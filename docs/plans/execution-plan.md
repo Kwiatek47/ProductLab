@@ -101,10 +101,11 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T03,T04,T05,T06,T09,T10,T11,T19 done
+  class T01,T03,T04,T05,T06,T07,T09,T10,T11,T19 done
   class T02,T23 hitl
-  class T07,T08,T15,T17 progress
-  class T12,T13,T14,T16,T18,T20,T21,T22,T24,T25 blocked
+  class T08,T15,T17 progress
+  class T12 ready
+  class T13,T14,T16,T18,T20,T21,T22,T24,T25 blocked
 ```
 <!-- dag:mermaid:end -->
 
@@ -174,12 +175,12 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | [T04](tickets/T04-auth.md) | Account - register, log in, log out | 001/US1, 001/US2, 001/US3 | AFK | T01 | T05, T11 | 1 | W1-A | Done |
 | [T05](tickets/T05-tracer-interview.md) | Tracer bullet - first interview turn (System Design, text) | 002/US1, 002/US5, 003/US2, 003/US4, 003/US5, 005/US1, 005/US2 | AFK | T04 | T06, T07, T08, T09, T10, T15, T19 | 1 | W1-B | Done |
 | [T06](tickets/T06-board.md) | System design board with autosave | 004/US1, 004/US2, 005/US2 | AFK | T05 | T12, T14 | 2 | W2-A | Done |
-| [T07](tickets/T07-session-clock.md) | Session clock, end and resume | 005/US6, 005/US7 | AFK | T05 | T12, T14 | 2 | W2-B | In Progress |
+| [T07](tickets/T07-session-clock.md) | Session clock, end and resume | 005/US6, 005/US7 | AFK | T05 | T12, T14 | 2 | W2-B | Done |
 | [T08](tickets/T08-requirements-notes.md) | Planned requirements and live notes | 005/US3, 005/US4 | AFK | T05 | T14, T20 | 2 | W2-B | In Progress |
 | [T09](tickets/T09-home.md) | Home - task list and quick start | 002/US2, 003/US1, 003/US2, 003/US5 | AFK | T05 | T13, T18, T20, T21, T22 | 2 | W2-A | Done |
 | [T10](tickets/T10-admin-catalog.md) | Admin - task catalog | 002/US3 | AFK | T05 | T17, T21 | 2 | W2-A | Done |
 | [T11](tickets/T11-login-rate-limit.md) | Login rate limit | 001/US2 | AFK | T04 | T25 | 2 | W2-A | Done |
-| [T12](tickets/T12-evaluation.md) | Evaluation and result view | 007/US1, 007/US2, 007/US4 | AFK | T06, T07 | T13, T16, T18, T24 | 3 | W3-A | Blocked |
+| [T12](tickets/T12-evaluation.md) | Evaluation and result view | 007/US1, 007/US2, 007/US4 | AFK | T06, T07 | T13, T16, T18, T24 | 3 | W3-A | Ready |
 | [T13](tickets/T13-history.md) | Session history | 008/US1, 008/US2, 008/US3 | AFK | T09, T12 | T16, T22 | 4 | W4-A | Blocked |
 | [T14](tickets/T14-multi-phase.md) | Multi-phase modes and phase change | 005/US5, 004/US1 | AFK | T06, T07, T08 | T24 | 3 | W3-B | Blocked |
 | [T15](tickets/T15-voice.md) | Voice conversation | 006/US1, 006/US2, 006/US3 | AFK | T05 | T25 | 2 | W2-B | In Progress |
