@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start`, `message:send` and `board:update` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -146,7 +146,7 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 |---|---|---|
 | `session:join` | `{ sessionId }` | Joins the session. The acknowledgement data is the full state. Also used to resume after a page refresh or a reconnect. |
 | `session:start` | none | Starts the conversation. Only allowed in status `CREATED`. The acknowledgement data is the full state after the start. |
-| `board:update` | `phaseId`, `version`, `nodes`, `edges` | Full board state, sent 0.5 seconds after the last change. An older version is rejected. |
+| `board:update` | `{ phaseId, version, nodes, edges }` | Full board state of the current phase, sent 0.5 seconds after the last change. Only the next version is accepted. The acknowledgement data is `{ phaseId, version }`. |
 | `message:send` | `{ text }` (1 to 2000 characters, not only spaces) | Text message. Only allowed in `IN_PROGRESS`. The acknowledgement data is the stored message, the same as in `message:new`. |
 | `voice:send` | `audio` (up to 60 seconds), `mimeType` | Recording from the talk button. The server converts it to text. |
 | `voice:output` | `enabled` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. |
@@ -155,9 +155,16 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 
 The server detects silence and timers itself. The client does not send them.
 
-`session:start` and `message:send` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
+`session:start`, `message:send` and `board:update` need an earlier `session:join` on the same connection, else `INVALID_STATE`.
 
-Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board`, `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only), `observations`, `pendingPhaseProposal` (null until T14) and `agentThinking`.
+`board:update` (spec 004):
+- A node is `{ id, type, position: { x, y }, data: { text } }`. `type` is an element type of the phase palette (product.md, "Boards"). An edge is `{ id, source, target, label? }`. Other fields are rejected.
+- Limits: at most 100 nodes and 200 edges, ids of 1 to 100 characters, `text` and `label` of at most 200 characters, `version` an integer from 1. Node ids and edge ids are unique, and an edge joins two nodes of the board. A broken rule gives `VALIDATION_FAILED` and the board does not change.
+- The server accepts only the stored version plus 1. Any other version gives `STALE_BOARD_VERSION`; the client then joins again and takes the board from the state.
+- Only the current phase of an `IN_PROGRESS` session can change. Otherwise the answer is `INVALID_STATE`.
+- The server keeps the board in Redis and saves it to PostgreSQL 30 seconds after the first unsaved change. A change that is more than a move makes the agent take a turn 10 seconds after the last change (spec 005/R7). The server does not send the board to other connections.
+
+Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only), `observations`, `pendingPhaseProposal` (null until T14) and `agentThinking`.
 
 ### Server to client
 

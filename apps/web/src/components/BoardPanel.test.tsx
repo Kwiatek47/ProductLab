@@ -1,0 +1,184 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, vi } from 'vitest';
+import type { Board } from '../board';
+import { SocketError } from '../session-socket';
+import { BoardPanel, type BoardUpdate } from './BoardPanel';
+
+const emptyBoard: Board = { nodes: [], edges: [] };
+
+const twoNodes: Board = {
+  nodes: [
+    { id: 'n1', type: 'client', position: { x: 40, y: 40 }, data: { text: 'Aplikacja' } },
+    { id: 'n2', type: 'service', position: { x: 220, y: 40 }, data: { text: 'API' } },
+  ],
+  edges: [{ id: 'e1', source: 'n1', target: 'n2', label: 'HTTPS' }],
+};
+
+let sent: BoardUpdate[];
+let send: (update: BoardUpdate) => Promise<unknown>;
+let reload: () => Promise<{ board: Board; boardVersion: number } | undefined>;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  sent = [];
+  send = vi.fn((update: BoardUpdate) => {
+    sent.push(update);
+    return Promise.resolve({ phaseId: update.phaseId, version: update.version });
+  });
+  reload = vi.fn(() => Promise.resolve(undefined));
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function renderBoard(board = emptyBoard, boardVersion = 0, readOnly = false) {
+  render(
+    <BoardPanel
+      phase={{ id: 'phase-1', key: 'system_design', name: 'Projekt systemu', board, boardVersion }}
+      readOnly={readOnly}
+      send={send}
+      reload={reload}
+    />,
+  );
+}
+
+/** Moves time past the 0.5 s sync delay and lets the acknowledgement settle. */
+async function passSyncDelay() {
+  await act(async () => {
+    vi.advanceTimersByTime(500);
+    await Promise.resolve();
+  });
+}
+
+function palette() {
+  return screen.getByRole('list', { name: 'Paleta' });
+}
+
+describe('BoardPanel', () => {
+  it('shows the title, the hint, the System Design palette and the empty board text', () => {
+    renderBoard();
+
+    expect(screen.getByRole('heading', { name: 'Tablica · Projekt systemu' })).toBeInTheDocument();
+    expect(screen.getByText('Strzałki rysujesz od kropki do kropki.')).toBeInTheDocument();
+    expect(screen.getByText('Pusta tablica. Kliknij element w palecie, żeby go dodać.')).toBeInTheDocument();
+    expect(within(palette()).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Klient',
+      'Serwis',
+      'Baza danych',
+      'Cache',
+      'Kolejka',
+    ]);
+  });
+
+  it('adds a node from the palette and sends the board 0.5 s after the change, with the next version', async () => {
+    renderBoard(emptyBoard, 3);
+
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Serwis' }));
+
+    expect(screen.queryByText('Pusta tablica. Kliknij element w palecie, żeby go dodać.')).not.toBeInTheDocument();
+    await act(async () => {
+      vi.advanceTimersByTime(499);
+      await Promise.resolve();
+    });
+    expect(sent).toEqual([]);
+    await passSyncDelay();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toEqual({
+      phaseId: 'phase-1',
+      version: 4,
+      nodes: [{ id: expect.any(String) as string, type: 'service', position: { x: 40, y: 40 }, data: { text: 'Serwis' } }],
+      edges: [],
+    });
+  });
+
+  it('sends one update for several quick changes, and the next one with the following version', async () => {
+    renderBoard();
+
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Klient' }));
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Baza danych' }));
+    await passSyncDelay();
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Kolejka' }));
+    await passSyncDelay();
+
+    expect(sent.map((update) => [update.version, update.nodes.map((node) => node.type)])).toEqual([
+      [1, ['client', 'db']],
+      [2, ['client', 'db', 'queue']],
+    ]);
+    expect(sent[1]?.nodes.map((node) => node.position.x)).toEqual([40, 240, 440]);
+  });
+
+  it('shows the selected node with "Edytuj" and "Usuń", and edits its text', async () => {
+    renderBoard(twoNodes, 1);
+    fireEvent.click(screen.getByText('API'));
+
+    const selection = screen.getByRole('region', { name: 'Zaznaczono' });
+    fireEvent.click(within(selection).getByRole('button', { name: 'Edytuj' }));
+    const field = within(selection).getByRole('textbox', { name: 'Tekst elementu' });
+    fireEvent.change(field, { target: { value: 'API Gateway' } });
+    fireEvent.click(within(selection).getByRole('button', { name: 'Zapisz' }));
+    await passSyncDelay();
+
+    expect(screen.getByText('API Gateway')).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.version).toBe(2);
+    expect(sent[0]?.nodes[1]?.data.text).toBe('API Gateway');
+  });
+
+  it('edits the text after a double click on the node', () => {
+    renderBoard(twoNodes, 1);
+
+    fireEvent.doubleClick(screen.getByText('API'));
+
+    expect(screen.getByRole('textbox', { name: 'Tekst elementu' })).toHaveValue('API');
+  });
+
+  it('deletes the selected node with its connections', async () => {
+    renderBoard(twoNodes, 1);
+    fireEvent.click(screen.getByText('API'));
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Zaznaczono' })).getByRole('button', { name: 'Usuń' }));
+    await passSyncDelay();
+
+    expect(screen.queryByText('API')).not.toBeInTheDocument();
+    expect(sent[0]).toEqual({ phaseId: 'phase-1', version: 2, nodes: [twoNodes.nodes[0]], edges: [] });
+  });
+
+  it('reloads the board from the server after STALE_BOARD_VERSION, and continues from its version', async () => {
+    const server: Board = {
+      nodes: [{ id: 'n9', type: 'db', position: { x: 40, y: 200 }, data: { text: 'Baza z drugiej karty' } }],
+      edges: [],
+    };
+    let stale = true;
+    send = vi.fn((update: BoardUpdate) => {
+      sent.push(update);
+      if (!stale) return Promise.resolve({});
+      stale = false;
+      return Promise.reject(new SocketError('STALE_BOARD_VERSION', 'stale'));
+    });
+    reload = vi.fn(() => Promise.resolve({ board: server, boardVersion: 5 }));
+    renderBoard(twoNodes, 1);
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Cache' }));
+
+    await passSyncDelay();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(reload).toHaveBeenCalledOnce();
+    expect(screen.getByText('Baza z drugiej karty')).toBeInTheDocument();
+    expect(screen.queryByText('API')).not.toBeInTheDocument();
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Kolejka' }));
+    await passSyncDelay();
+    expect(sent.map((update) => update.version)).toEqual([2, 6]);
+  });
+
+  it('is read-only: no palette and no selection actions', () => {
+    renderBoard(twoNodes, 1, true);
+
+    expect(screen.queryByRole('list', { name: 'Paleta' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('API'));
+    expect(screen.queryByRole('region', { name: 'Zaznaczono' })).not.toBeInTheDocument();
+  });
+});
