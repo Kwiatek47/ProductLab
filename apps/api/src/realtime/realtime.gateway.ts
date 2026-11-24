@@ -7,10 +7,12 @@ import {
   WebSocketGateway,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { ConflictException } from '@nestjs/common';
 import { Authenticated, AuthService } from '../auth/auth.service';
 import { LoginSessionEvents } from '../auth/login-session-events';
 import { EventBus } from '../events/event-bus';
 import { HarnessService } from '../harness/harness.service';
+import { SessionClock } from '../harness/session-clock';
 import type { MessageView, SessionState } from '../sessions/session-views';
 import { SessionsService } from '../sessions/sessions.service';
 import { JoinSessionDto, SendMessageDto, validatePayload } from './realtime.dto';
@@ -46,6 +48,7 @@ export class RealtimeGateway implements OnGatewayInit<Server>, OnGatewayConnecti
     private readonly sessions: SessionsService,
     private readonly harness: HarnessService,
     private readonly bus: EventBus,
+    private readonly sessionClock: SessionClock,
   ) {}
 
   afterInit(server: Server): void {
@@ -106,6 +109,7 @@ export class RealtimeGateway implements OnGatewayInit<Server>, OnGatewayConnecti
       const sessionId = joinedSession(socket);
       const state = await this.sessions.start(socket.data.auth.user.id, sessionId);
       this.bus.publish(sessionId, { type: 'session:status', payload: { status: state.status } });
+      if (state.deadlineAt) this.sessionClock.track(sessionId, Date.parse(state.deadlineAt));
       void this.harness.handle(sessionId, { type: 'start' });
       return state;
     });
@@ -121,6 +125,22 @@ export class RealtimeGateway implements OnGatewayInit<Server>, OnGatewayConnecti
       this.bus.publish(sessionId, { type: 'message:new', payload: message });
       void this.harness.handle(sessionId, { type: 'user-message' });
       return message;
+    });
+  }
+
+  /**
+   * The user ends the session (spec 005/R16, R17). Only in IN_PROGRESS.
+   * The acknowledgement data is the full state after the end.
+   */
+  @SubscribeMessage('session:end')
+  end(@ConnectedSocket() socket: AuthenticatedSocket): Promise<Ack<SessionState>> {
+    return acknowledge(async () => {
+      const sessionId = joinedSession(socket);
+      const userId = socket.data.auth.user.id;
+      const before = await this.sessions.getState(userId, sessionId);
+      if (before.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
+      await this.sessionClock.end(sessionId);
+      return this.sessions.getState(userId, sessionId);
     });
   }
 }

@@ -2,7 +2,9 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
+import type { SessionStatus } from '../generated/prisma/client';
 import type { TurnData } from '../harness/interview-sessions';
+import type { LiveDeadline } from '../harness/session-lifecycle';
 import type { PublicUser } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateSessionDto } from './sessions.dto';
@@ -171,6 +173,46 @@ export class SessionsService {
     };
   }
 
+  /**
+   * Ends a session in progress (spec 005/R17): the active phase ends, the
+   * status becomes EVALUATING, or ABANDONED when there is no user message
+   * and no board element. Undefined when the session is not in progress.
+   * Boards are already in PostgreSQL; T06 must save the live board first.
+   */
+  async endSession(sessionId: string): Promise<SessionStatus | undefined> {
+    const endedAt = new Date(this.clock.now());
+    const status = await this.prisma.$transaction(async (tx) => {
+      const session = await tx.session.findUnique({ where: { id: sessionId }, include: { phases: true } });
+      if (session?.status !== 'IN_PROGRESS') return undefined;
+      const userMessages = await tx.message.count({ where: { role: 'USER', sessionPhase: { sessionId } } });
+      const hasBoardElement = session.phases.some((phase) => hasNodes(phase.board));
+      const status: SessionStatus = userMessages === 0 && !hasBoardElement ? 'ABANDONED' : 'EVALUATING';
+      // The status condition makes a parallel end (deadline and user) a no-op.
+      const { count } = await tx.session.updateMany({
+        where: { id: sessionId, status: 'IN_PROGRESS' },
+        data: { status, endedAt },
+      });
+      if (count === 0) return undefined;
+      await tx.sessionPhase.updateMany({ where: { sessionId, status: 'ACTIVE' }, data: { status: 'DONE', endedAt } });
+      return status;
+    });
+    if (status) await this.liveStates.delete(sessionId);
+    return status;
+  }
+
+  /** Deadlines of all sessions in progress, from Redis or rebuilt from PostgreSQL (spec 005/R18). */
+  async liveDeadlines(): Promise<LiveDeadline[]> {
+    const sessions = await this.prisma.session.findMany({
+      where: { status: 'IN_PROGRESS', deadlineAt: { not: null } },
+      include: { task: true, phases: true },
+    });
+    const deadlines: LiveDeadline[] = [];
+    for (const session of sessions) {
+      deadlines.push({ sessionId: session.id, deadlineAt: (await this.liveState(session)).deadlineAt });
+    }
+    return deadlines;
+  }
+
   /** Live state from Redis. Rebuilt from PostgreSQL when Redis lost it (architecture.md, "Session resume"). */
   private async liveState(session: SessionWithTaskAndPhases): Promise<LiveSessionState> {
     const stored = await this.liveStates.get(session.id);
@@ -207,4 +249,10 @@ export class SessionsService {
     if (!session) throw new NotFoundException('Session not found');
     return session;
   }
+}
+
+/** True when a stored board (React Flow nodes and edges) has at least one element. */
+function hasNodes(board: unknown): boolean {
+  if (typeof board !== 'object' || board === null || !('nodes' in board)) return false;
+  return Array.isArray(board.nodes) && board.nodes.length > 0;
 }

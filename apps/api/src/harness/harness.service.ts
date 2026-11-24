@@ -14,6 +14,12 @@ export interface HarnessEvent {
   type: TurnTrigger;
 }
 
+/** Work that replaces the turns of a session, for example its end (see `interrupt`). */
+interface InterruptEvent {
+  type: 'interrupt';
+  task: () => Promise<void>;
+}
+
 /**
  * Runs the live interview (architecture.md, "Agent harness"). Code controls
  * the flow, the interviewer only talks. Reads and writes only through
@@ -22,8 +28,9 @@ export interface HarnessEvent {
 @Injectable()
 export class HarnessService {
   private readonly logger = new Logger(HarnessService.name);
-  private readonly queue = new SessionQueue<HarnessEvent>(
-    (sessionId, event, signal) => this.takeTurn(sessionId, event, signal),
+  private readonly queue = new SessionQueue<HarnessEvent | InterruptEvent>(
+    (sessionId, event, signal) =>
+      event.type === 'interrupt' ? this.runInterrupt(sessionId, event.task) : this.takeTurn(sessionId, event, signal),
     (error, sessionId) =>
       this.logger.error(`Turn of session ${sessionId} failed: ${error instanceof Error ? error.stack : String(error)}`),
   );
@@ -42,6 +49,16 @@ export class HarnessService {
   /** Puts the event on the session queue. Resolves when the turn ended or was dropped. */
   handle(sessionId: string, event: HarnessEvent): Promise<void> {
     return this.queue.push(sessionId, event);
+  }
+
+  /**
+   * Drops the turn that runs or waits (its answer is not shown) and runs
+   * `task` on the session queue. Used to end the session: a deadline during
+   * an interviewer call drops the answer (spec 005, "Edge cases").
+   * Resolves when the task ended. Never rejects: errors are logged.
+   */
+  interrupt(sessionId: string, task: () => Promise<void>): Promise<void> {
+    return this.queue.push(sessionId, { type: 'interrupt', task });
   }
 
   /** True while an interviewer call of the session runs (spec 005/R10). */
@@ -80,6 +97,12 @@ export class HarnessService {
       // When aborted, the newer turn runs next and owns the indicator.
       if (!signal.aborted) this.setThinking(sessionId, false);
     }
+  }
+
+  private async runInterrupt(sessionId: string, task: () => Promise<void>): Promise<void> {
+    // A dropped turn leaves the indicator on for the next turn; there is none.
+    this.setThinking(sessionId, false);
+    await task();
   }
 
   private setThinking(sessionId: string, active: boolean): void {

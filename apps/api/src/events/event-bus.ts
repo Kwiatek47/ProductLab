@@ -9,7 +9,8 @@ import type { MessageView } from '../sessions/session-views';
 export type SessionEvent =
   | { type: 'message:new'; payload: MessageView }
   | { type: 'agent:thinking'; payload: { active: boolean } }
-  | { type: 'session:status'; payload: { status: SessionStatus } };
+  | { type: 'session:status'; payload: { status: SessionStatus } }
+  | { type: 'timer:warning'; payload: { secondsLeft: number } };
 
 export type SessionEventListener = (sessionId: string, event: SessionEvent) => void;
 

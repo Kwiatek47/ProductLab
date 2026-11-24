@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, and the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis). There is no board, clock, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-24: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check), the mode definitions and task seed, session create and delete, the first interview turns over WebSocket (session queue, minimal interview plan, interviewer, `LlmClient`, event bus, live state in Redis), and the session clock (warning, end by deadline or by the user, timers rebuilt at start). There is no board, requirement release or evaluation yet. `apps/web` has the login page, React Router routes, a home page with a minimal quick start, and the session screen with the brief and the conversation. Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -92,6 +92,7 @@ Principle: code controls the interview flow, the AI only talks. Evaluation is a 
 | Session queue | Code | Handles the events of one session one at a time. If a newer event arrives while the AI prepares an answer, the old answer is dropped. |
 | Board translator | Code | Turns the React Flow board into short text: elements by type, connections, unconnected elements, and a list of changes since the last turn. Moving or resizing an element is not a change. |
 | Interview plan | Code | Tracks the phase, the time, the topics already covered and the planned requirements. Decides when to release a planned requirement. Gives the interviewer one hint per turn. |
+| Session clock | Code | Holds the warning and deadline timers of each session in progress. Ends the session on the session queue, so a running answer is dropped. Rebuilds the timers from the deadlines in Redis when the API starts. |
 | Interviewer | AI, 1 call per turn | Returns one structured answer: `say` (text for the user, may be empty), `notes` (live notes), `coveredTopics`, `requestPhaseChange`. Code and the user decide if the phase really changes. |
 | Evaluator | AI, 1 call per session | Runs after the session. Scores each criterion from the conversation and the boards. It does not see the live notes. Code calculates the overall score. |
 
@@ -245,6 +246,7 @@ The core runs one API instance. These interfaces allow a later change without to
 | `SpeechToText`, `TextToSpeech` | ElevenLabs | Other provider, mock in tests |
 | `SessionStateStore` | Redis | No change |
 | `EventQueue` | In process memory | Redis, for several API instances |
+| `Timers` (session clock) | In process memory, rebuilt from Redis deadlines at start | One owner per session, for several API instances |
 | `Cache` | Redis | No change |
 
 ## Open technical decisions
