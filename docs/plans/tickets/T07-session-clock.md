@@ -2,7 +2,7 @@
 id: T07
 title: Session clock, end and resume
 type: AFK
-status: todo
+status: in-progress
 iteration: 1
 wave: 2
 group: W2-B

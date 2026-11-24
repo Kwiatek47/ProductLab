@@ -2,7 +2,7 @@
 id: T06
 title: System design board with autosave
 type: AFK
-status: todo
+status: in-progress
 iteration: 1
 wave: 2
 group: W2-A

@@ -2,7 +2,7 @@
 id: T15
 title: Voice conversation
 type: AFK
-status: todo
+status: in-progress
 iteration: 2
 wave: 2
 group: W2-B

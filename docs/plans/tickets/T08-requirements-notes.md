@@ -2,7 +2,7 @@
 id: T08
 title: Planned requirements and live notes
 type: AFK
-status: todo
+status: in-progress
 iteration: 1
 wave: 2
 group: W2-B
