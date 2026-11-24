@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `GET /api/sessions/:id`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -146,7 +146,19 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - Query: `status` (optional, comma-separated list of session statuses), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
 - Response 200: `{ items, total, page, limit }`, newest first. Item: `{ id, status, mode, level, language, createdAt, task: { id, number, title }, overallScore }`. `overallScore` is the score of the result (0 to 100), or null when the session has no result.
 
-`DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
+`GET /api/sessions/:id` (spec 008/R2):
+- Response 200: the full session state as in the `session:join` acknowledgement (see "Full session state"), without `agentThinking`, `pendingPhaseProposal`, `voiceOutput` and `voiceAvailable`. So it has the session summary, `startedAt`, `deadlineAt`, `endedAt`, the phases with their boards, `messages`, the released `requirements` and the live notes (`observations`), all oldest first.
+- The task never has hidden notes. Planned requirements that were not released are not in the response.
+- Any status works. The result is in `GET /api/sessions/:id/evaluation`.
+- Another user's session or an unknown id: 404 with message `Session not found`.
+
+`DELETE /api/sessions/:id` (spec 003/R7 "Wróć" in the brief, spec 008/R3 the delete from the history):
+- Deletes an own session with its phases, messages, requirements, live notes and result. Response 204.
+- Any status except `IN_PROGRESS` can be deleted. `IN_PROGRESS` gives 409 with message `A session in progress cannot be deleted`.
+- Optional query `status=CREATED`: delete only while the session is still `CREATED`, else 409 with message `The session is not CREATED`. "Wróć" in the brief sends it, so a brief left open in another tab never deletes a session that started or ended. Another value or another query field gives 400.
+- An evaluation that runs for a deleted `EVALUATING` session stores no result and sends no `session:status`.
+- The delete also removes the session's live state keys in Redis, if any are left.
+- Another user's session or an unknown id: 404 with message `Session not found`.
 
 `GET /api/sessions/:id/evaluation` (spec 007/R7):
 - Response 200 for an own `COMPLETED` session:

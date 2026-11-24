@@ -23,6 +23,17 @@ export class SessionListQuery extends PageQuery {
   status?: SessionStatus[];
 }
 
+/**
+ * Query of DELETE /api/sessions/:id. `status=CREATED` deletes only a session
+ * that is still CREATED: "Wróć" in the brief must never delete a session that
+ * started or ended in another tab.
+ */
+export class DeleteSessionQuery {
+  @IsOptional()
+  @IsIn(['CREATED'], { message: 'must be CREATED' })
+  status?: 'CREATED';
+}
+
 /** Body of POST /api/sessions (spec 003/R1, R2). */
 export class CreateSessionDto {
   @IsIn(modeKeys, { message: `must be one of ${modeKeys.join(', ')}` })

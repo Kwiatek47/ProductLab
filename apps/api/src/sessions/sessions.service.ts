@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { CatalogService } from '../catalog/catalog.service';
 import { DEFINITION_VERSION, findMode, findPhase, totalSeconds } from '../catalog/definitions';
 import { Clock } from '../common/clock';
@@ -17,6 +17,7 @@ import { CreateSessionDto } from './sessions.dto';
 import { LiveSessionState, SessionStateStore } from './session-state.store';
 import {
   MessageView,
+  SessionDetails,
   SessionState,
   SessionSummary,
   SessionWithTaskAndPhases,
@@ -34,6 +35,8 @@ export const ACTIVE_STATUSES = ['CREATED', 'IN_PROGRESS'] as const;
  */
 @Injectable()
 export class SessionsService {
+  private readonly logger = new Logger(SessionsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly catalog: CatalogService,
@@ -83,17 +86,27 @@ export class SessionsService {
   }
 
   /**
-   * Deletes an own CREATED session with everything it produced (spec 003/R7):
-   * "Wróć" in the brief. Other statuses give 409; the history delete comes
-   * with T19. Another user's session gives 404.
+   * Deletes an own session with everything below it: "Wróć" in the brief
+   * (spec 003/R7, with `onlyStatus` CREATED) and the delete from the history
+   * (spec 008/R3). A session IN_PROGRESS, or not in `onlyStatus`, gives 409;
+   * another user's session 404. An evaluation that runs keeps no result,
+   * because it writes only while the session exists.
    */
-  async delete(userId: string, sessionId: string): Promise<void> {
+  async delete(userId: string, sessionId: string, onlyStatus?: 'CREATED'): Promise<void> {
+    // One statement: PostgreSQL checks the status again after a parallel end or start releases the row.
     const { count } = await this.prisma.session.deleteMany({
-      where: { id: sessionId, userId, status: 'CREATED' },
+      where: { id: sessionId, userId, status: onlyStatus ?? { not: 'IN_PROGRESS' } },
     });
-    if (count > 0) return;
+    if (count > 0) {
+      // A session that is not in progress has no live state; this removes a key left by a racing write.
+      // The rows are gone, so a Redis error must not fail the request: every live key expires anyway.
+      await this.forgetLiveStates([sessionId]).catch((error: unknown) =>
+        this.logger.warn(`Live state of deleted session ${sessionId} stays until it expires: ${String(error)}`),
+      );
+      return;
+    }
     await this.assertOwner(userId, sessionId);
-    throw new ConflictException('Only a CREATED session can be deleted');
+    throw new ConflictException(onlyStatus ? `The session is not ${onlyStatus}` : 'A session in progress cannot be deleted');
   }
 
   /** Deletes the live state (board, deadlines, speaker switch, covered topics) of sessions that ended or no longer exist (spec 001/R9, 005/R17). */
@@ -130,6 +143,17 @@ export class SessionsService {
       requirements: await this.releasedRequirementsOf(sessionId),
       observations: await this.observationsOf(sessionId),
     };
+  }
+
+  /**
+   * Details of an own session for the history (spec 008/R2): task without
+   * hidden notes, phases with boards, messages, released requirements and
+   * live notes. 404 for another user's session (spec 008/R6).
+   */
+  async details(userId: string, sessionId: string): Promise<SessionDetails> {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { agentThinking, pendingPhaseProposal, ...details } = await this.getState(userId, sessionId);
+    return details;
   }
 
   /**
