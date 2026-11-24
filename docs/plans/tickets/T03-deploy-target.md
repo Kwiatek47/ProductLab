@@ -2,7 +2,7 @@
 id: T03
 title: Choose deployment target
 type: HITL
-status: todo
+status: done
 iteration: -
 wave: 0
 group: W0-B
@@ -30,7 +30,7 @@ Claude can compare options (a virtual server with `docker compose`, or a platfor
 
 ## Acceptance criteria
 
-- [ ] H1: `docs/architecture.md` records the target, how secrets reach it, and the expected monthly cost, and no longer lists the deployment target as open.
+- [x] H1: `docs/architecture.md` records the target, how secrets reach it, and the expected monthly cost, and no longer lists the deployment target as open.
 
 ## Test boundaries
 
@@ -42,4 +42,7 @@ Claude can compare options (a virtual server with `docker compose`, or a platfor
 
 ## Handoff
 
-Filled by `/handoff` when the ticket is done.
+- Date: 2026-11-24
+- State: done. The author decided: there is no deployment target in iterations 1 and 2. Everything runs locally with `docker compose up`.
+- Recorded in `docs/architecture.md` ("CI/CD" and the decision log). The item is removed from "Open technical decisions".
+- Consequence: T23 (deploy step) is deferred and no longer blocks T25. It needs a new decision on a target before it starts.

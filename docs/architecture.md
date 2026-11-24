@@ -217,7 +217,7 @@ flowchart LR
 - Images: `ghcr.io/kwiatek47/productlab-api` and `ghcr.io/kwiatek47/productlab-web`. Tags: `latest` and `sha-<commit>`.
 - The `publish` job uses the built-in `GITHUB_TOKEN`. The repository needs no secrets.
 - A newer push to the same branch cancels the older run. Runs on `main` are never cancelled.
-- Decision on 2026-11-24: there is no deploy step yet. CD ends with the images in the registry. The deploy step is added after the deployment target is chosen.
+- Decision on 2026-11-24: there is no deployment target in iterations 1 and 2. The app runs only locally with `docker compose up`. CD ends with the images in the registry. The deploy step (T23) is added when the author chooses a target.
 - Out of scope: Kubernetes and several environments.
 
 Notes for the `api` tooling:
@@ -251,7 +251,6 @@ The core runs one API instance. These interfaces allow a later change without to
 The author decides these. Do not assume an answer. Record the decision in this file.
 
 - OpenAI and ElevenLabs models. Ticket T02 in the execution plan.
-- Deployment target. Ticket T03 in the execution plan.
 
 ## Decision log
 
@@ -263,3 +262,4 @@ The author decides these. Do not assume an answer. Record the decision in this f
 | 2026-11-24 | The login limit counts the client IP from `X-Forwarded-For` set by `web` (nginx). A value sent by the client is not trusted. |
 | 2026-11-24 | Libraries accepted by the author: `@node-rs/argon2` (password hashing), `class-validator` and `class-transformer` (input validation), `@nestjs/websockets`, `@nestjs/platform-socket.io`, `socket.io` and `socket.io-client` (WebSocket). |
 | 2026-11-24 | `web` uses React Router for URL routes. |
+| 2026-11-24 | No deployment target in iterations 1 and 2. Everything runs locally with `docker compose up`. T23 (deploy step) waits until the author chooses a target. |

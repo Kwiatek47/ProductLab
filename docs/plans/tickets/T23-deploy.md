@@ -1,7 +1,7 @@
 ---
 id: T23
 title: Deploy step in CD
-type: AFK
+type: HITL
 status: todo
 iteration: -
 wave: 2
@@ -13,6 +13,8 @@ integration: ""
 ---
 
 # T23: Deploy step in CD
+
+Deferred on 2026-11-24: the author decided that there is no deployment target in iterations 1 and 2 (T03). This ticket is HITL until the author chooses a target. It does not block T25.
 
 ## Goal
 
