@@ -2,7 +2,7 @@
 id: T13
 title: Session history
 type: AFK
-status: in-review
+status: done
 iteration: 1
 wave: 4
 group: W4-A

@@ -101,10 +101,11 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T15,T17,T18,T19,T20 done
+  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T15,T17,T18,T19,T20 done
   class T02,T23 hitl
-  class T13,T14,T21 progress
-  class T16,T22,T24,T25 blocked
+  class T14,T21 progress
+  class T16,T22 ready
+  class T24,T25 blocked
 ```
 <!-- dag:mermaid:end -->
 
@@ -180,16 +181,16 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | [T10](tickets/T10-admin-catalog.md) | Admin - task catalog | 002/US3 | AFK | T05 | T17, T21 | 2 | W2-A | Done |
 | [T11](tickets/T11-login-rate-limit.md) | Login rate limit | 001/US2 | AFK | T04 | T25 | 2 | W2-A | Done |
 | [T12](tickets/T12-evaluation.md) | Evaluation and result view | 007/US1, 007/US2, 007/US4 | AFK | T06, T07 | T13, T16, T18, T24 | 3 | W3-A | Done |
-| [T13](tickets/T13-history.md) | Session history | 008/US1, 008/US2, 008/US3 | AFK | T09, T12 | T16, T22 | 4 | W4-A | In Progress |
+| [T13](tickets/T13-history.md) | Session history | 008/US1, 008/US2, 008/US3 | AFK | T09, T12 | T16, T22 | 4 | W4-A | Done |
 | [T14](tickets/T14-multi-phase.md) | Multi-phase modes and phase change | 005/US5, 004/US1 | AFK | T06, T07, T08 | T24 | 3 | W3-B | In Progress |
 | [T15](tickets/T15-voice.md) | Voice conversation | 006/US1, 006/US2, 006/US3 | AFK | T05 | T25 | 2 | W2-B | Done |
-| [T16](tickets/T16-evaluation-retry.md) | Evaluation retry | 007/US3 | AFK | T12, T13 | T25 | 5 | W5-A | Blocked |
+| [T16](tickets/T16-evaluation-retry.md) | Evaluation retry | 007/US3 | AFK | T12, T13 | T25 | 5 | W5-A | Ready |
 | [T17](tickets/T17-admin-roles.md) | Admin - user roles | 002/US4 | AFK | T10 | T25 | 3 | W3-A | Done |
 | [T18](tickets/T18-progress.md) | Progress view | 008/US4 | AFK | T09, T12 | T21 | 4 | W4-A | Done |
 | [T19](tickets/T19-profile-account.md) | Profile edit and account delete | 001/US4, 001/US5 | AFK | T05 | T22 | 2 | W2-A | Done |
 | [T20](tickets/T20-language-notes-switch.md) | Conversation language and live notes switch | 003/US3, 005/US4 | AFK | T08, T09 | T25 | 3 | W3-A | Done |
 | [T21](tickets/T21-cache.md) | Cache for modes and task lists | 002/US1, 002/US2 | AFK | T09, T10, T18 | T25 | 5 | W5-A | In Progress |
-| [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Blocked |
+| [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Ready |
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
 | [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | Blocked |
 | [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Blocked |
