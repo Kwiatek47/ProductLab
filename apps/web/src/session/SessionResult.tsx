@@ -18,13 +18,29 @@ interface SessionResultProps {
 export function SessionResult({ state, children }: SessionResultProps) {
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 space-y-4 p-4 sm:p-6">
-      {state.status === 'COMPLETED' ? <CompletedResult state={state} /> : <StatusCard status={state.status} />}
+      {state.status === 'COMPLETED' ? (
+        <CompletedResult state={state} />
+      ) : (
+        <StatusCard sessionId={state.id} status={state.status} />
+      )}
       {children}
     </main>
   );
 }
 
 const cardClass = 'rounded-lg border border-slate-200 bg-white p-5 shadow-sm sm:p-6';
+
+/** "Zobacz rozmowę i tablice" (spec 008): the conversation, the boards and the delete. */
+function DetailsLink({ sessionId }: { sessionId: string }) {
+  return (
+    <Link
+      to={`/sessions/${sessionId}/details`}
+      className="inline-block rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700"
+    >
+      Zobacz rozmowę i tablice
+    </Link>
+  );
+}
 
 function HomeLink() {
   return (
@@ -38,7 +54,7 @@ function HomeLink() {
 }
 
 /** States 3.2, 3.4 and 3.5: a title, a short text and the link home. */
-function StatusCard({ status }: { status: SessionState['status'] }) {
+function StatusCard({ sessionId, status }: { sessionId: string; status: SessionState['status'] }) {
   const content =
     status === 'ABANDONED'
       ? {
@@ -65,7 +81,8 @@ function StatusCard({ status }: { status: SessionState['status'] }) {
       )}
       <h1 className="text-2xl font-bold">{content.title}</h1>
       <p className="mt-3 text-slate-700">{content.text}</p>
-      <div className="mt-5">
+      <div className="mt-5 flex flex-wrap gap-3">
+        <DetailsLink sessionId={sessionId} />
         <HomeLink />
       </div>
     </section>
@@ -140,7 +157,8 @@ function CompletedResult({ state }: { state: SessionState }) {
         <p className="text-sm text-slate-600">
           {modeLabels[state.mode] ?? state.mode} · {levelLabels[state.level]} · język {languageLabels[state.language]}
         </p>
-        <div className="mt-5">
+        <div className="mt-5 flex flex-wrap gap-3">
+          <DetailsLink sessionId={state.id} />
           <HomeLink />
         </div>
       </section>

@@ -237,6 +237,18 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   voiceAvailable: boolean;
 }
 
+/**
+ * Response of GET /api/sessions/:id (spec 008/R2): the session for the
+ * history, with its boards, conversation, released requirements and live notes.
+ */
+export type SessionDetails = Omit<
+  SessionState,
+  'agentThinking' | 'pendingPhaseProposal' | 'voiceOutput' | 'voiceAvailable'
+>;
+
+/** Page size of the history tab. */
+export const HISTORY_PAGE_SIZE = 20;
+
 /** Payload of `agent:audio` (spec 006/R3). */
 export interface AgentAudio {
   messageId: string;
@@ -324,7 +336,18 @@ export const api = {
   deleteAccount: () => request<void>('DELETE', '/api/users/me'),
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
+  /** Deletes a session that is not in progress (spec 008/R3). */
   deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+  /** "Wróć" in the brief: deletes the session only while it is still CREATED, else 409 (spec 003/R7). */
+  deleteCreatedSession: (id: string) =>
+    request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}?status=CREATED`),
+  sessionDetails: (id: string) => request<SessionDetails>('GET', `/api/sessions/${encodeURIComponent(id)}`),
+  /** One page of the own session history, newest first (spec 008/R1). Without `status`: every status. */
+  sessionHistory: (page: number, status?: SessionStatus) =>
+    request<Page<SessionListItem>>(
+      'GET',
+      `/api/sessions?page=${page}&limit=${HISTORY_PAGE_SIZE}${status ? `&status=${status}` : ''}`,
+    ),
   evaluation: (sessionId: string) =>
     request<EvaluationView>('GET', `/api/sessions/${encodeURIComponent(sessionId)}/evaluation`),
   availableTasks: (page: number) =>

@@ -156,14 +156,15 @@ describe('SessionPage', () => {
     expect(await screen.findByRole('button', { name: 'Wyślij' })).toBeDisabled();
   });
 
-  it('"Wróć" deletes the CREATED session and goes home', async () => {
-    const fetch = stubFetch({ 'DELETE /api/sessions/session-1': () => new Response(null, { status: 204 }) });
+  it('"Wróć" deletes the session only while it is CREATED and goes home', async () => {
+    const fetch = stubFetch({ 'DELETE /api/sessions/session-1?status=CREATED': () => new Response(null, { status: 204 }) });
     await openWithState();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Wróć' }));
 
     expect(await screen.findByText('Strona główna')).toBeInTheDocument();
-    expect(fetch).toHaveBeenCalledWith('/api/sessions/session-1', expect.objectContaining({ method: 'DELETE' }));
+    // The precondition keeps a session that started or ended in another tab (spec 008/R3).
+    expect(fetch).toHaveBeenCalledWith('/api/sessions/session-1?status=CREATED', expect.objectContaining({ method: 'DELETE' }));
     expect(socket.closed).toBe(true);
   });
 

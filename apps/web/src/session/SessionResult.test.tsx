@@ -74,6 +74,29 @@ describe('SessionResult (spec 007, page "Sesja: stany")', () => {
     expect(screen.getByRole('link', { name: 'Wróć na stronę główną' })).toHaveAttribute('href', '/');
   });
 
+  it('3.3: links to the conversation and the boards (spec 008, "Zobacz rozmowę i tablice")', async () => {
+    stubFetch({ [EVALUATION_URL]: () => jsonResponse(200, evaluation) });
+
+    renderResult(ended('COMPLETED'));
+
+    expect(await screen.findByRole('link', { name: 'Zobacz rozmowę i tablice' })).toHaveAttribute(
+      'href',
+      '/sessions/session-1/details',
+    );
+  });
+
+  it.each(['EVALUATING', 'EVALUATION_FAILED', 'ABANDONED'] as const)(
+    'links to the conversation and the boards in state %s, where the delete is too',
+    (status) => {
+      renderResult(ended(status));
+
+      expect(screen.getByRole('link', { name: 'Zobacz rozmowę i tablice' })).toHaveAttribute(
+        'href',
+        '/sessions/session-1/details',
+      );
+    },
+  );
+
   it('3.3: shows an error with a retry when the result cannot be loaded', async () => {
     let calls = 0;
     stubFetch({
