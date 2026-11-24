@@ -1,69 +1,73 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useParams } from 'react-router';
+import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
-import { jsonResponse, stubFetch, testModes, testUser } from '../test-helpers';
-import { HomePage } from './HomePage';
+import { postedBody, renderHome, stubHome, twoModes } from '../home/home-test-helpers';
+import { jsonResponse, testUser } from '../test-helpers';
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function SessionRoute() {
-  const { id } = useParams();
-  return <p>Sesja {id}</p>;
+async function openQuickStart() {
+  fireEvent.click(await screen.findByRole('tab', { name: 'Szybki start' }));
 }
 
-/** The JSON body of the POST request sent through a stubbed fetch. */
-function postedBody(fetch: ReturnType<typeof stubFetch>): unknown {
-  const body = fetch.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body;
-  return typeof body === 'string' ? JSON.parse(body) : undefined;
-}
+describe('HomePage header', () => {
+  it('shows "Panel admina" to an admin, and it opens /admin', async () => {
+    stubHome();
+    renderHome({ ...testUser, role: 'ADMIN' });
 
-function renderHome() {
-  render(
-    <MemoryRouter initialEntries={['/']}>
-      <Routes>
-        <Route path="/" element={<HomePage user={testUser} onLogout={() => Promise.resolve()} onUserChange={() => undefined} onAccountDeleted={() => undefined} />} />
-        <Route path="/sessions/:id" element={<SessionRoute />} />
-      </Routes>
-    </MemoryRouter>,
-  );
-}
+    fireEvent.click(await screen.findByRole('link', { name: 'Panel admina' }));
 
-describe('HomePage quick start', () => {
-  it('shows System Design with its phases and time from GET /api/modes, and the three levels', async () => {
-    stubFetch({ 'GET /api/modes': () => jsonResponse(200, testModes) });
+    expect(await screen.findByText('Panel admina strona')).toBeInTheDocument();
+  });
 
+  it('does not show "Panel admina" to a user', async () => {
+    stubHome();
     renderHome();
 
-    expect(await screen.findByText('System Design')).toBeInTheDocument();
+    await screen.findByText('1. Skracacz linków');
+    expect(screen.queryByRole('link', { name: 'Panel admina' })).not.toBeInTheDocument();
+  });
+});
+
+describe('HomePage quick start', () => {
+  it('shows each mode with its phases and time from GET /api/modes, and the three levels', async () => {
+    stubHome({ 'GET /api/modes': () => jsonResponse(200, twoModes) });
+    renderHome();
+    await openQuickStart();
+
+    expect(await screen.findByRole('radio', { name: /System Design/ })).toBeChecked();
     expect(screen.getByText('Projekt systemu · 15 min')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Product Sense/ })).not.toBeChecked();
     for (const level of ['Junior', 'Mid', 'Senior']) {
       expect(screen.getByRole('radio', { name: level })).toBeInTheDocument();
     }
   });
 
-  it('creates a System Design session with the chosen level and opens it', async () => {
-    const fetch = stubFetch({
-      'GET /api/modes': () => jsonResponse(200, testModes),
+  it('creates a session with the chosen mode and level and opens it', async () => {
+    const fetch = stubHome({
+      'GET /api/modes': () => jsonResponse(200, twoModes),
       'POST /api/sessions': () => jsonResponse(201, { id: 'new-session' }),
     });
     renderHome();
+    await openQuickStart();
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Senior' }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Product Sense/ }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Senior' }));
+    expect(screen.getByText('Product Sense · Senior · 15 min')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Wylosuj i zacznij' }));
 
     expect(await screen.findByText('Sesja new-session')).toBeInTheDocument();
-    expect(postedBody(fetch)).toEqual({ mode: 'SYSTEM_DESIGN', level: 'SENIOR' });
+    expect(postedBody(fetch)).toEqual({ mode: 'PRODUCT_SENSE', level: 'SENIOR' });
   });
 
   it('opens the active session when the create answers 409', async () => {
-    stubFetch({
-      'GET /api/modes': () => jsonResponse(200, testModes),
+    stubHome({
       'POST /api/sessions': () =>
         jsonResponse(409, { statusCode: 409, message: 'An active session exists', activeSessionId: 'active-1' }),
     });
     renderHome();
+    await openQuickStart();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Wylosuj i zacznij' }));
 
@@ -71,23 +75,19 @@ describe('HomePage quick start', () => {
   });
 
   it('shows "Brak zadań dla tego trybu i poziomu." when the create answers 404', async () => {
-    stubFetch({
-      'GET /api/modes': () => jsonResponse(200, testModes),
-      'POST /api/sessions': () => jsonResponse(404, { statusCode: 404, message: 'no task' }),
-    });
+    stubHome({ 'POST /api/sessions': () => jsonResponse(404, { statusCode: 404, message: 'no task' }) });
     renderHome();
+    await openQuickStart();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Wylosuj i zacznij' }));
 
     expect(await screen.findByText('Brak zadań dla tego trybu i poziomu.')).toBeInTheDocument();
   });
 
-  it('uses MID as the default level', async () => {
-    const fetch = stubFetch({
-      'GET /api/modes': () => jsonResponse(200, testModes),
-      'POST /api/sessions': () => jsonResponse(201, { id: 's' }),
-    });
+  it('uses System Design and MID by default', async () => {
+    const fetch = stubHome({ 'POST /api/sessions': () => jsonResponse(201, { id: 's' }) });
     renderHome();
+    await openQuickStart();
 
     expect(await screen.findByRole('radio', { name: 'Mid' })).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Wylosuj i zacznij' }));

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Random } from '../common/random';
 import { Level, Prisma, Task } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -33,6 +33,18 @@ export class CatalogService {
       distinct: ['taskId'],
     });
     return chooseTask(candidates, new Set(solved.map((session) => session.taskId)), this.random);
+  }
+
+  /**
+   * The task a user picked from the list (spec 003/R2). 404 when it is
+   * unknown or archived, 400 when it does not support the mode.
+   * Pass `db` to read inside the caller's transaction.
+   */
+  async chosenTask(taskId: string, mode: string, db: Prisma.TransactionClient = this.prisma): Promise<Task> {
+    const task = await db.task.findFirst({ where: { id: taskId, archived: false } });
+    if (!task) throw new NotFoundException('Task not found');
+    if (!task.modes.includes(mode)) throw new BadRequestException('The task does not support this mode');
+    return task;
   }
 }
 
