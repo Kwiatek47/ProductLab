@@ -1,6 +1,6 @@
 # Execution plan: iterations 1 and 2
 
-- Status: `draft`. The author agrees this plan before implementation starts.
+- Status: `approved` by the author on 2026-11-24. Implementation can start with `/implement-spec`.
 - Date: 2026-11-24
 - Scope: specs [001 to 008](../specs/README.md), iterations 1 and 2 of [product.md](../product.md#delivery-plan).
 - 25 tickets: 22 AFK, 3 HITL. Every acceptance criterion of every spec belongs to exactly one ticket (100 criteria).
