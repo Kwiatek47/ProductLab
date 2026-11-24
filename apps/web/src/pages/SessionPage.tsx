@@ -128,6 +128,8 @@ export function SessionPage() {
                 state: {
                   ...started,
                   messages: mergeItems(started.messages, current.state.messages),
+                  requirements: mergeItems(started.requirements, current.state.requirements),
+                  observations: mergeItems(started.observations, current.state.observations),
                   agentThinking: current.state.agentThinking || started.agentThinking,
                 },
               };
@@ -141,7 +143,7 @@ export function SessionPage() {
             <RequirementsList requirements={state.requirements} phases={state.phases} startedAt={state.startedAt} />
           </div>
           <div className="flex min-w-0 flex-col gap-4">
-            <LiveNotesPanel observations={state.observations} />
+            {state.liveNotes && <LiveNotesPanel observations={state.observations} />}
             <Conversation
               state={state}
               onSend={async (text) => {

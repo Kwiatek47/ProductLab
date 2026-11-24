@@ -57,7 +57,8 @@ export function buildInterviewerRequest(turn: TurnData, phase: PhaseDefinition, 
 /** Requirements the candidate already has in the list (spec 005/R11). Not the unreleased ones. */
 function releasedRequirementsLine(turn: TurnData): string[] {
   const released = turn.requirements.filter((requirement) => requirement.released);
+  // One line each, so the model sees where one requirement ends.
   return released.length > 0
-    ? [`New requirements already given to the candidate: ${released.map((requirement) => requirement.text).join(' ')}`]
+    ? ['New requirements already given to the candidate:', ...released.map((requirement) => `- ${requirement.text}`)]
     : [];
 }

@@ -259,13 +259,19 @@ describe('HarnessService', () => {
       expect(llm.requests[1]?.messages.at(-1)?.content).toContain('"Linki wygasają po 30 dniach."');
     });
 
-    it('puts the released requirements into the context of later turns', async () => {
+    it('puts the released requirements, one per line, into the context of later turns', async () => {
+      const systemOf = () => llm.requests.at(-1)?.messages[0]?.content ?? '';
       await turnAt(5);
 
-      const system = (await turnAt(6), llm.requests.at(-1)?.messages[0]?.content ?? '');
+      await turnAt(6);
+      expect(systemOf()).toContain('New requirements already given to the candidate:\n- Linki wygasają po 30 dniach.\n\n');
+      expect(systemOf()).not.toContain('Liczba kliknięć');
 
-      expect(system).toContain('New requirements already given to the candidate: Linki wygasają po 30 dniach.');
-      expect(system).not.toContain('Liczba kliknięć');
+      await turnAt(10);
+      await turnAt(11);
+      expect(systemOf()).toContain(
+        'New requirements already given to the candidate:\n- Linki wygasają po 30 dniach.\n- Liczba kliknięć każdego linku.\n',
+      );
     });
   });
 
@@ -317,5 +323,13 @@ describe('HarnessService', () => {
       expect(llm.requests[0]?.messages.at(-1)?.content).toContain('Topics not covered yet: cache; database.');
       expect(llm.requests[1]?.messages.at(-1)?.content).toContain('Topics not covered yet: database.');
     });
+  });
+
+  it('names no topics in the hint when the task has no expected topics', async () => {
+    sessions.turn.task.expectedTopics = [];
+
+    await harness.handle('s1', { type: 'start' });
+
+    expect(llm.requests[0]?.messages.at(-1)?.content).not.toMatch(/topics/i);
   });
 });

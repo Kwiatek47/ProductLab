@@ -192,7 +192,8 @@ export class SessionsService {
   /** Releases a planned requirement of the session in the phase, now (spec 005/R11). Used by the harness. */
   async releaseRequirement(sessionId: string, requirementId: string, phaseId: string): Promise<RequirementView | undefined> {
     const { count } = await this.prisma.requirement.updateMany({
-      where: { id: requirementId, sessionId, releasedAt: null },
+      // The phase must belong to the same session.
+      where: { id: requirementId, sessionId, releasedAt: null, session: { phases: { some: { id: phaseId } } } },
       data: { sessionPhaseId: phaseId, releasedAt: new Date(this.clock.now()) },
     });
     if (count === 0) return undefined;
@@ -200,7 +201,9 @@ export class SessionsService {
   }
 
   /** Stores live notes in the phase, in order (spec 005/R12, R19). Used by the harness. */
-  async saveObservations(_sessionId: string, phaseId: string, notes: InterviewerNote[]): Promise<ObservationView[]> {
+  async saveObservations(sessionId: string, phaseId: string, notes: InterviewerNote[]): Promise<ObservationView[]> {
+    const phase = await this.prisma.sessionPhase.findFirst({ where: { id: phaseId, sessionId }, select: { id: true } });
+    if (!phase) throw new Error(`Phase ${phaseId} is not a phase of session ${sessionId}`);
     const createdAt = new Date(this.clock.now());
     const stored = await this.prisma.$transaction(
       notes.map((note) =>

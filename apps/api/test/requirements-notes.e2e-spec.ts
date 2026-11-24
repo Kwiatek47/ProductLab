@@ -5,6 +5,7 @@ import { App } from 'supertest/types';
 import { seedTasks } from '../src/catalog/seed-tasks';
 import { FakeLlmClient, interviewerReply } from '../src/llm/fake-llm.client';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { SessionsService } from '../src/sessions/sessions.service';
 import { createTestApp, FakeClock, FixedRandom } from './test-app';
 import { registerUser } from './users';
 
@@ -231,6 +232,23 @@ describe('Planned requirements and live notes over WebSocket (real PostgreSQL an
       expect(emitted).toEqual([]);
       expect(await prisma.observation.count({ where: { sessionPhase: { sessionId } } })).toBe(0);
       expect(llm.requests.at(-1)?.messages[0]?.content).toContain('Return an empty notes list');
+    });
+  });
+
+  describe('writes of the harness', () => {
+    it('refuses a phase of another session for notes and requirements', async () => {
+      const own = await startedSession();
+      const other = await startedSession();
+      const otherPhase = await prisma.sessionPhase.findFirstOrThrow({ where: { sessionId: other.sessionId } });
+      const requirement = await prisma.requirement.findFirstOrThrow({ where: { sessionId: own.sessionId } });
+      const sessions = app.get(SessionsService);
+      const note = { criterion: 'scaling', sentiment: 'POSITIVE', text: 'Dobrze.' } as const;
+
+      await expect(sessions.saveObservations(own.sessionId, otherPhase.id, [note])).rejects.toThrow();
+      await expect(sessions.releaseRequirement(own.sessionId, requirement.id, otherPhase.id)).resolves.toBeUndefined();
+
+      expect(await prisma.observation.count({ where: { sessionPhaseId: otherPhase.id } })).toBe(0);
+      expect((await prisma.requirement.findUniqueOrThrow({ where: { id: requirement.id } })).releasedAt).toBeNull();
     });
   });
 });

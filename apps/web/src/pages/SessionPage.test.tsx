@@ -210,4 +210,26 @@ describe('SessionPage', () => {
     expect(screen.getAllByText('Linki wygasają po 30 dniach.')).toHaveLength(1);
     expect(screen.getAllByText('Dobry pomysł na cache.')).toHaveLength(1);
   });
+
+  it('keeps a live note of the first turn that arrives before the start acknowledgement', async () => {
+    await openWithState();
+    socket.respond('session:start', () => {
+      socket.emitFromServer('message:new', agentMessage('m1', 'Szybkie pytanie'));
+      socket.emitFromServer('observation:new', observation);
+      return startedState;
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Zaczynamy' }));
+    const notes = await screen.findByRole('region', { name: 'Notatki na żywo' });
+
+    expect(within(notes).getByText('Dobry pomysł na cache.')).toBeInTheDocument();
+  });
+
+  it('hides the live notes panel when live notes are off', async () => {
+    await openWithState({ ...startedState, liveNotes: false });
+
+    await screen.findByRole('region', { name: 'Nowe wymagania' });
+
+    expect(screen.queryByRole('region', { name: 'Notatki na żywo' })).not.toBeInTheDocument();
+  });
 });

@@ -73,7 +73,9 @@ export class HarnessService {
         phaseEndsAt: turn.phaseEndsAt,
         deadlineAt: turn.deadlineAt,
         newRequirement: release?.text,
-        uncoveredTopics: uncoveredTopics(turn.task.expectedTopics, turn.coveredTopics),
+        // A task without expected topics gets no topic line.
+        uncoveredTopics:
+          turn.task.expectedTopics.length > 0 ? uncoveredTopics(turn.task.expectedTopics, turn.coveredTopics) : undefined,
       });
       this.setThinking(sessionId, true);
       const result = await this.interviewer.ask(buildInterviewerRequest(turn, phase, hint), {
