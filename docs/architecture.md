@@ -145,7 +145,7 @@ Transitions: `CREATED` to `IN_PROGRESS` to `EVALUATING` to `COMPLETED`. `EVALUAT
 ## Redis
 
 Redis has 3 roles:
-- Login sessions. They live only in Redis.
+- Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes.
 - Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing.
 
@@ -233,3 +233,4 @@ The author decides these. Do not assume an answer. Record the decision in this f
 | Date | Decision |
 |---|---|
 | 2026-11-24 | The evaluator does not see the interviewer's live notes. The result stays independent. A live note may disagree with the result; this is accepted. |
+| 2026-11-24 | Login sessions in Redis live 7 days and are extended on each authenticated request. |

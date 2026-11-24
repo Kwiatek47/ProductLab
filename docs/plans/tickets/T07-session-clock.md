@@ -30,7 +30,7 @@ The session has a hard time limit with a warning, the user can end it, an empty 
 
 ## Acceptance criteria
 
-- [ ] `005/A11`: `timer:warning` 5 minutes before the deadline; deadline gives `EVALUATING`; empty session gives `ABANDONED`; `session:end` ends the session.
+- [ ] `005/A11`: `timer:warning` 5 minutes before the deadline; deadline gives `EVALUATING`; `session:end` ends the session; an empty session gives `ABANDONED` at the deadline and after `session:end`.
 - [ ] `005/A12`: After an API restart in a test, deadline and timers are rebuilt from Redis.
 - [ ] `005/A15`: Manual: refresh and a cut network resume the session with the clock running.
 - [ ] `005/A20`: Manual: state 2.5 and state 3.1 behave as described.
@@ -45,7 +45,6 @@ The session has a hard time limit with a warning, the user can end it, an empty 
 
 - `apps/api/src/harness` (timers), `apps/api/src/sessions` (status changes), session screen header in `apps/web`.
 - Shares files with T06 and T08. Merge after T06.
-- Spec 005 has an open question about ending an empty session by hand. It must be answered before the spec is approved.
 
 ## Handoff
 

@@ -32,7 +32,7 @@ Register, log in, log out, current user, login protection of the API, profile ed
 - R1: Register with email, password and display name. Email is valid and unique without regard to letter case. Password has at least 8 characters. Display name has 1 to 40 characters. After registration the user is logged in.
 - R2: Passwords are hashed with argon2 or bcrypt. The plain password is never stored or logged.
 - R3: Log in with email and password. A wrong email and a wrong password give the same 401 answer.
-- R4: Login creates a login session in Redis and sets the cookie `httpOnly`, `Secure`, `SameSite=Lax`. Only the session id is in the cookie.
+- R4: Login creates a login session in Redis and sets the cookie `httpOnly`, `Secure`, `SameSite=Lax`. Only the session id is in the cookie. The login session expires after 7 days without a request. Each authenticated request extends it to 7 days again (decided 2026-11-24).
 - R5: Log out deletes the login session in Redis and clears the cookie.
 - R6: `GET /api/auth/me` returns the current user: id, email, display name, role, default language.
 - R7: Every endpoint and every WebSocket connection needs a login session, except register, login and `GET /api/modes`. Without one the API returns 401, and the WebSocket connection is refused.
@@ -80,7 +80,8 @@ As in [api.md](../api.md), "Account": `POST /api/auth/register`, `POST /api/auth
 - [ ] A12 (UI): Manual: a wrong password shows the error under the password field in Polish. Registration and login open the home page. "Wyloguj" returns to login.
 - [ ] A13 (UI): Manual: the profile dialog changes the display name, and account delete after confirmation ends on the login page.
 - [ ] A14 (NFR12): Manual: login, registration and the profile dialog work at 360 px width without horizontal scrolling.
+- [ ] A15 (R4): After login the Redis login session has a lifetime of 7 days. An authenticated request made later resets it to 7 days. With a fake clock, a login session with no request for 7 days returns 401.
 
 ## Open questions
 
-- How long does a login session live? Proposal: 7 days, extended on each request.
+- None.
