@@ -168,6 +168,57 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   agentThinking: boolean;
 }
 
+/** Body of POST /api/tasks (spec 002/R3). */
+export interface TaskInput {
+  title: string;
+  text: string;
+  modes: string[];
+  level: Level;
+  expectedTopics: string[];
+  plannedRequirements: string[];
+}
+
+/** Admin task item of GET, POST and PUT /api/tasks (spec 002, "Contracts"). */
+export interface AdminTask extends TaskInput {
+  id: string;
+  number: number;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  sessionCount: number;
+  averageScore: number | null;
+}
+
+/** A page of a list (docs/api.md, "Common rules"). */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+/** Query of GET /api/tasks. Without `archived` the list has active and archived tasks. */
+export interface AdminTaskQuery {
+  search?: string;
+  mode?: string;
+  archived?: boolean;
+  page?: number;
+  limit?: number;
+}
+
+/** "?search=a&archived=false" with the given values in a fixed order; empty values are left out. */
+function adminTaskQuery(query: AdminTaskQuery): string {
+  const params = new URLSearchParams();
+  for (const key of ['search', 'mode', 'archived', 'page', 'limit'] as const) {
+    const value = query[key];
+    if (value !== undefined && value !== '') params.set(key, String(value));
+  }
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
+const taskPath = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
+
 export const api = {
   me: () => request<User>('GET', '/api/auth/me'),
   register: (input: RegisterInput) => request<User>('POST', '/api/auth/register', input),
@@ -176,4 +227,10 @@ export const api = {
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
   deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+  adminTasks: (query: AdminTaskQuery) => request<Page<AdminTask>>('GET', `/api/tasks${adminTaskQuery(query)}`),
+  createTask: (input: TaskInput) => request<AdminTask>('POST', '/api/tasks', input),
+  /** `{ archived: false }` restores an archived task. */
+  updateTask: (id: string, input: Partial<TaskInput> & { archived?: boolean }) =>
+    request<AdminTask>('PUT', taskPath(id), input),
+  archiveTask: (id: string) => request<void>('DELETE', taskPath(id)),
 };
