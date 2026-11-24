@@ -171,6 +171,15 @@ Redis and PostgreSQL never talk to each other directly. The API server moves dat
 
 ## Docker
 
+```mermaid
+flowchart LR
+    B[Browser] -->|":8080"| W[web: nginx]
+    W -->|"static files"| B
+    W -->|"/api, /socket.io"| A[api: NestJS]
+    A --> P[(PostgreSQL)]
+    A --> R[(Redis)]
+```
+
 - `docker compose up --build` starts 4 containers: `web` (port 8080), `api` (port 3000), `postgres` (port 5432) and `redis` (port 6379).
 - The browser talks only to `web`. nginx in `web` serves the frontend and forwards `/api` and `/socket.io` to `api`. One origin means the login cookie works without CORS.
 - `api` applies pending Prisma migrations when it starts, then starts the server. This is safe because the core runs one API instance.
@@ -181,6 +190,19 @@ Redis and PostgreSQL never talk to each other directly. The API server moves dat
 ## CI/CD
 
 One workflow: `.github/workflows/ci-cd.yml`. It runs on every push and every pull request.
+
+```mermaid
+flowchart LR
+    E[Push or pull request] --> A[api job]
+    E --> W[web job]
+    E --> D[docker job]
+    A --> G{All green and push to main?}
+    W --> G
+    D --> G
+    G -->|Yes| P[publish job]
+    G -->|No| S[Stop]
+    P --> R[(GitHub Container Registry)]
+```
 
 | Job | What it checks | Runs when |
 |---|---|---|
