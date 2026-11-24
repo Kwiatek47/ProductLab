@@ -2,7 +2,7 @@
 id: T01
 title: Scaffold, Docker and CI
 type: AFK
-status: todo
+status: done
 iteration: 1
 wave: 0
 group: W0-A
@@ -44,8 +44,7 @@ integration: ""
 ## Test boundaries
 
 - `GET /api/health` through supertest with real PostgreSQL and Redis.
-- The health page through Vitest.
-- A new test library beyond Jest, supertest (part of the Nest scaffold) and Vitest needs the author's approval. Ask before adding React Testing Library.
+- The health page through Vitest and React Testing Library.
 
 ## Files and hotspots
 
@@ -53,4 +52,17 @@ integration: ""
 
 ## Handoff
 
-Filled by `/handoff` when the ticket is implemented.
+- Date: 2026-11-24
+- Branch: merged into `main` as pull request #1 (`e4e0ab9`), before this plan existed.
+- State: done. The work differs from the scope above in one point: nginx in the `web` image serves the frontend and forwards `/api` and `/socket.io` (approved by the author, see `docs/architecture.md`, "Docker").
+
+### Behaviour
+- `docker compose up --build` starts `web` (port 8080), `api`, PostgreSQL and Redis. `GET /api/health` reports database and Redis.
+
+### Verification
+- CI workflow `.github/workflows/ci-cd.yml` (jobs `api`, `web`, `docker` with a Compose smoke test, `publish` to GHCR on `main`) is described in `docs/architecture.md`, "CI/CD".
+- Commands are in the `CLAUDE.md` table.
+
+### For the next agents
+- Test tools in use: Jest and supertest in `api`, Vitest, React Testing Library and jsdom in `web`.
+- Prisma client is generated into `apps/api/src/generated/prisma`. NestJS 12 is ES modules only; see the notes in `docs/architecture.md`, "CI/CD".

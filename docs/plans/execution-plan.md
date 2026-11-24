@@ -104,7 +104,7 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01 ready
+  class T01 done
   class T02,T03 hitl
   class T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T23,T24,T25 blocked
 ```
@@ -170,7 +170,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 <!-- dag:table:start -->
 | Ticket | Title | User stories | Type | Blocked by | Blocks | Wave | Group | Status |
 |---|---|---|---|---|---|---|---|---|
-| [T01](tickets/T01-scaffold.md) | Scaffold, Docker and CI | - | AFK | - | T04, T23 | 0 | W0-A | Ready |
+| [T01](tickets/T01-scaffold.md) | Scaffold, Docker and CI | - | AFK | - | T04, T23 | 0 | W0-A | Done |
 | [T02](tickets/T02-ai-models.md) | Choose AI models and set API keys | - | HITL | - | T15, T24 | 0 | W0-B | HITL |
 | [T03](tickets/T03-deploy-target.md) | Choose deployment target | - | HITL | - | T23 | 0 | W0-B | HITL |
 | [T04](tickets/T04-auth.md) | Account - register, log in, log out | 001/US1, 001/US2, 001/US3 | AFK | T01 | T05, T11 | 1 | W1-A | Blocked |

@@ -22,7 +22,7 @@ Test behaviour through the public interface, not private functions or framework 
 | WebSocket event | `socket.io-client` against the running Nest app | Jest |
 | Harness (board translator, interview plan, session queue) | Exported functions and classes | Jest, pure unit tests, no database |
 | Domain service with data | Service method with real PostgreSQL and Redis | Jest integration test, databases from `docker compose` |
-| Web screen | What the user sees and clicks | Vitest |
+| Web screen | What the user sees and clicks | Vitest + React Testing Library (jsdom) |
 
 A new test library needs the author's approval (`docs/architecture.md`, "Stack").
 
