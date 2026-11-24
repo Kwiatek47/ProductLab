@@ -53,7 +53,7 @@ Login cookie (spec 001/R4):
 - Register or login with the cookie of an existing login session deletes that login session first.
 
 Bodies:
-- `POST /api/auth/register` takes `{ email, password, displayName }`. Email is a valid email, stored in lower case. Password has 8 to 72 characters. Display name has 1 to 40 characters.
+- `POST /api/auth/register` takes `{ email, password, displayName }`. Email is a valid email, stored in lower case. Password has 8 to 72 characters. Display name has 1 to 40 characters and is not only spaces.
 - `POST /api/auth/login` takes `{ email, password }`.
 - Register (201), login (200) and `GET /api/auth/me` (200) return the user: `{ id, email, displayName, role, defaultLanguage }`. `role` is `USER` or `ADMIN`, `defaultLanguage` is `PL` or `EN`.
 - Login with a wrong email or a wrong password returns the same 401: message `Wrong email or password`.
