@@ -16,15 +16,41 @@ The rules below were checked against the official documentation (code.claude.com
 | `.claude/settings.json` | Shared project permissions. Currently blocks reading `.env` and `.env.local` files. | Every session. |
 | `.claude/settings.local.json` | Private settings. The file is in `.gitignore`. | Every session. |
 | `CLAUDE.local.md` | Private context notes. The file is in `.gitignore`. | Every session. |
-| `docs/specs/`, `docs/plans/` | Specs and implementation plans. | On demand. |
+| `docs/specs/`, `docs/plans/` | Specs, the execution plan, tickets and the decision map. | On demand. |
 
 ## How to add a skill
 
 Current skills:
 
-| Skill | Role |
-|---|---|
-| `/grill-me` | An interview in rounds that turns a loose idea into decisions. Writes no files. Only the user can start it. |
+| Skill | Stage | Role | Who starts it |
+|---|---|---|---|
+| `/grill-me` | | An interview in rounds that turns a loose idea into decisions. Writes no files. | User only |
+| `/wayfinder` | 00 | Map of decision areas for a large effort. Writes `docs/plans/map.md`. | User or Claude |
+| `/grill-with-docs` | 01 | Interview about one area, checked against docs and code. Records decisions in the docs. | User only |
+| `/to-spec` | 02 | One feature spec in `docs/specs/`. | User or Claude |
+| `/to-tickets` | 03 | Vertical-slice tickets, dependency graph, waves and execution plan in `docs/plans/`. Includes `dag.mjs`. | User or Claude |
+| `/implement-spec` | 04 | Coordinator: runs one agent per ready ticket, verifies, integrates, unblocks the next tickets. | User only |
+| `/implement` | 04 | One ticket: understand, TDD, verify, review, handoff, commit. | User or Claude |
+| `/tdd` | 04 | RED, GREEN, REFACTOR rules with the project's test tools and fakes. | User or Claude |
+| `/handoff` | 04 | Handoff section in the ticket file. | User or Claude |
+| `/spec-review` | 05 | Checks the integrated system against all specs. Gaps become tickets. Named so it does not clash with the built-in `/code-review`. | User or Claude |
+| `/retro` | 06 | Retrospective. Proposals only, edits no instruction files. | User or Claude |
+
+## Delivery workflow
+
+```mermaid
+graph LR
+  W["00 /wayfinder"] --> G["01 /grill-with-docs"] --> S["02 /to-spec"] --> T["03 /to-tickets"]
+  T --> P["Execution plan: DAG, waves, groups"] --> I["04 /implement-spec"]
+  I -- one agent per ticket --> J["/implement + /tdd + /handoff"] --> I
+  I --> R["05 /spec-review"] --> X["06 /retro"]
+  R -- gaps --> T
+```
+
+- `/implement-spec` manages the whole plan: order, dependencies, parallel agents, integration.
+- `/implement` builds one ticket. An agent with only the ticket and the specs can do it.
+- The author approves each spec and the execution plan before implementation starts.
+- Ticket status lives in the ticket header. `node .claude/skills/to-tickets/dag.mjs report` shows what is ready.
 
 Add the next skill when the same procedure repeats for the third time. Examples: adding a NestJS module, adding a Prisma migration, adding a React Flow node type.
 
