@@ -7,10 +7,16 @@ const languageNames = { PL: 'Polish', EN: 'English' } as const;
 
 /**
  * The context of one interviewer turn (spec 005/R8): phase definition, task
- * with hidden notes, conversation so far, plan hint, level and language.
- * T06 adds the board text with changes, T14 the boards of earlier phases.
+ * with hidden notes, current board as text with its changes (board
+ * translator), conversation so far, plan hint, level and language.
+ * T14 adds the boards of earlier phases.
  */
-export function buildInterviewerRequest(turn: TurnData, phase: PhaseDefinition, hint: string): LlmRequest {
+export function buildInterviewerRequest(
+  turn: TurnData,
+  phase: PhaseDefinition,
+  hint: string,
+  boardText: string,
+): LlmRequest {
   const system = [
     'You are an interviewer in a practice job interview. You talk with the candidate like a recruiter.',
     'Ask one short question at a time. Do not solve the task for the candidate. Never edit or describe changes to their board.',
@@ -48,7 +54,10 @@ export function buildInterviewerRequest(turn: TurnData, phase: PhaseDefinition, 
     schema: INTERVIEWER_ANSWER_SCHEMA,
     messages: [
       { role: 'system', content: system },
-      { role: 'user', content: `Conversation so far:\n${conversation}\n\nHint for this turn: ${hint}` },
+      {
+        role: 'user',
+        content: `Current board of the candidate:\n${boardText}\n\nConversation so far:\n${conversation}\n\nHint for this turn: ${hint}`,
+      },
     ],
   };
 }

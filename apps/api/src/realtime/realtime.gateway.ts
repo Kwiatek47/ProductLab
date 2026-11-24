@@ -6,8 +6,8 @@ import {
   SubscribeMessage,
   WebSocketGateway,
 } from '@nestjs/websockets';
-import { Server, Socket } from 'socket.io';
 import { ConflictException } from '@nestjs/common';
+import { Server, Socket } from 'socket.io';
 import { Authenticated, AuthService } from '../auth/auth.service';
 import { LoginSessionEvents } from '../auth/login-session-events';
 import { EventBus } from '../events/event-bus';
@@ -15,7 +15,8 @@ import { HarnessService } from '../harness/harness.service';
 import { SessionClock } from '../harness/session-clock';
 import type { MessageView, SessionState } from '../sessions/session-views';
 import { SessionsService } from '../sessions/sessions.service';
-import { JoinSessionDto, SendMessageDto, validateNoPayload, validatePayload } from './realtime.dto';
+import type { Board } from '../sessions/board';
+import { BoardUpdateDto, JoinSessionDto, SendMessageDto, validateNoPayload, validatePayload } from './realtime.dto';
 import { Ack, acknowledge, WsError } from './ws-error';
 
 /** Data the gateway keeps on each socket. */
@@ -144,6 +145,41 @@ export class RealtimeGateway implements OnGatewayInit<Server>, OnGatewayConnecti
       return this.sessions.getState(userId, sessionId);
     });
   }
+
+  /**
+   * The full board of the current phase (spec 004/R4). The next version is
+   * stored in Redis and acknowledged. A change that is more than a move
+   * starts the board change trigger of the harness (spec 005/R7).
+   */
+  @SubscribeMessage('board:update')
+  updateBoard(
+    @ConnectedSocket() socket: AuthenticatedSocket,
+    @MessageBody() payload: unknown,
+  ): Promise<Ack<{ phaseId: string; version: number }>> {
+    return acknowledge(async () => {
+      const sessionId = joinedSession(socket);
+      const { phaseId, version, nodes, edges } = await validatePayload(BoardUpdateDto, payload);
+      const board: Board = { nodes: nodes.map(toBoardNode), edges: edges.map(toBoardEdge) };
+      const accepted = await this.sessions.updateBoard(socket.data.auth.user.id, sessionId, phaseId, version, board);
+      if (accepted.contentChanged) this.harness.boardChanged(sessionId);
+      return { phaseId, version };
+    });
+  }
+}
+
+/** Plain objects in a fixed field order: the stored board has no DTO class instances. */
+function toBoardNode(node: BoardUpdateDto['nodes'][number]): Board['nodes'][number] {
+  return {
+    id: node.id,
+    type: node.type,
+    position: { x: node.position.x, y: node.position.y },
+    data: { text: node.data.text },
+  };
+}
+
+function toBoardEdge(edge: BoardUpdateDto['edges'][number]): Board['edges'][number] {
+  const { id, source, target, label } = edge;
+  return label === undefined ? { id, source, target } : { id, source, target, label };
 }
 
 function joinedSession(socket: AuthenticatedSocket): string {

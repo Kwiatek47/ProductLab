@@ -7,6 +7,8 @@ import type { TurnData } from '../harness/interview-sessions';
 import type { LiveDeadline } from '../harness/session-lifecycle';
 import type { PublicUser } from '../users/users.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { Board, EMPTY_BOARD } from './board';
+import { AcceptedBoard, BoardsService } from './boards.service';
 import { CreateSessionDto } from './sessions.dto';
 import { LiveSessionState, SessionStateStore } from './session-state.store';
 import {
@@ -33,6 +35,7 @@ export class SessionsService {
     private readonly catalog: CatalogService,
     private readonly liveStates: SessionStateStore,
     private readonly clock: Clock,
+    private readonly boards: BoardsService,
   ) {}
 
   /** Creates a session on a random task with one phase row per phase of the mode (spec 003/R1, R3, R5, R6). */
@@ -50,8 +53,10 @@ export class SessionsService {
       if (active) {
         throw new ConflictException({ message: 'An active session exists', activeSessionId: active.id });
       }
-      // The draw runs on the transaction connection: a second pool connection could deadlock under load.
-      const task = await this.catalog.drawTask(user.id, mode.key, dto.level, tx);
+      // The task reads run on the transaction connection: a second pool connection could deadlock under load.
+      const task = dto.taskId
+        ? await this.catalog.chosenTask(dto.taskId, mode.key, tx)
+        : await this.catalog.drawTask(user.id, mode.key, dto.level, tx);
       if (!task) throw new NotFoundException('no task');
       return tx.session.create({
         data: {
@@ -84,6 +89,13 @@ export class SessionsService {
     throw new ConflictException('Only a CREATED session can be deleted');
   }
 
+  /** Deletes the live state of sessions that no longer exist, for example after an account delete (spec 001/R9). */
+  async forgetLiveStates(sessionIds: string[]): Promise<void> {
+    await Promise.all(
+      sessionIds.flatMap((sessionId) => [this.liveStates.delete(sessionId), this.boards.forget(sessionId)]),
+    );
+  }
+
   /** Throws 404 when the session does not exist or belongs to another user. */
   async assertOwner(userId: string, sessionId: string): Promise<void> {
     const session = await this.prisma.session.findFirst({
@@ -96,7 +108,13 @@ export class SessionsService {
   /** Full state of an own session (spec 005/R1). 404 for another user's session. */
   async getState(userId: string, sessionId: string): Promise<SessionState> {
     const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
-    return toSessionState(session, await this.messagesOf(sessionId), false);
+    // The live boards in Redis are newer than PostgreSQL (spec 004/R6, R7).
+    const boards = await this.boards.boardsOf(sessionId, session.phases);
+    const phases = session.phases.map((phase) => {
+      const live = boards.get(phase.id);
+      return live ? { ...phase, board: live.board as unknown as typeof phase.board, boardVersion: live.version } : phase;
+    });
+    return toSessionState({ ...session, phases }, await this.messagesOf(sessionId), false);
   }
 
   /**
@@ -149,6 +167,25 @@ export class SessionsService {
     });
   }
 
+  /**
+   * Stores a board change of the owner (spec 004/R3, R4): only for the
+   * current phase of an IN_PROGRESS session (409), only the next version.
+   */
+  async updateBoard(
+    userId: string,
+    sessionId: string,
+    phaseId: string,
+    version: number,
+    board: Board,
+  ): Promise<AcceptedBoard> {
+    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
+    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
+    const live = await this.liveState(session);
+    const phase = session.phases.find((candidate) => candidate.id === phaseId);
+    if (!phase || phase.id !== live.currentPhaseId) throw new ConflictException('Phase is not the current phase');
+    return this.boards.accept(sessionId, phase, version, board);
+  }
+
   /** Stores an agent message (spec 005/R19). Used by the harness. */
   saveAgentMessage(_sessionId: string, phaseId: string, text: string): Promise<MessageView> {
     return this.saveMessage(phaseId, 'AGENT', text);
@@ -165,6 +202,7 @@ export class SessionsService {
     const phase = session.phases.find((candidate) => candidate.id === live.currentPhaseId);
     if (!phase) throw new Error(`Session ${sessionId} has no phase ${live.currentPhaseId}`);
     const messages = await this.messagesOf(sessionId);
+    const board = (await this.boards.boardsOf(sessionId, [phase])).get(phase.id)?.board ?? EMPTY_BOARD;
     return {
       sessionId,
       status: session.status,
@@ -175,6 +213,7 @@ export class SessionsService {
       phase: { id: phase.id, key: phase.phaseKey },
       phaseEndsAt: live.phaseEndsAt,
       deadlineAt: live.deadlineAt,
+      board,
       messages: messages.map((message) => ({ role: message.role, text: message.text })),
     };
   }
@@ -183,7 +222,7 @@ export class SessionsService {
    * Ends a session in progress (spec 005/R17): the active phase ends, the
    * status becomes EVALUATING, or ABANDONED when there is no user message
    * and no board element. Undefined when the session is not in progress.
-   * Boards are already in PostgreSQL; T06 must save the live board first.
+   * Boards are read from PostgreSQL; live boards in Redis are not saved yet.
    */
   async endSession(sessionId: string): Promise<SessionStatus | undefined> {
     const endedAt = new Date(this.clock.now());
@@ -231,6 +270,11 @@ export class SessionsService {
       deadlineAt: session.deadlineAt.getTime(),
     };
     await this.liveStates.save(rebuilt);
+    // An account delete may have removed the session after it was read (spec 001/R9): never leave its state behind.
+    if (!(await this.prisma.session.findUnique({ where: { id: session.id }, select: { id: true } }))) {
+      await this.liveStates.delete(session.id);
+      throw new NotFoundException('Session not found');
+    }
     return rebuilt;
   }
 

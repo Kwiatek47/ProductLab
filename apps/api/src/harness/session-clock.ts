@@ -1,6 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { Clock } from '../common/clock';
-import { Timers } from '../common/timers';
+import { TimerHandle, Timers } from '../common/timers';
 import { EventBus } from '../events/event-bus';
 import { EvaluationStarter } from './evaluation-starter';
 import { HarnessService } from './harness.service';
@@ -58,24 +58,25 @@ export class SessionClock implements OnApplicationBootstrap, OnModuleDestroy {
    */
   track(sessionId: string, deadlineAt: number): void {
     this.cancel(sessionId);
-    const cancels: (() => void)[] = [];
+    const handles: TimerHandle[] = [];
+    const now = this.clock.now();
     const warningAt = deadlineAt - WARNING_BEFORE_DEADLINE_MS;
-    if (warningAt > this.clock.now()) {
-      cancels.push(
-        this.timers.at(warningAt, () => {
+    if (warningAt > now) {
+      handles.push(
+        this.timers.schedule(warningAt - now, () => {
           const secondsLeft = Math.round((deadlineAt - this.clock.now()) / 1000);
           this.bus.publish(sessionId, { type: 'timer:warning', payload: { secondsLeft } });
         }),
       );
     }
-    cancels.push(
-      this.timers.at(deadlineAt, () => {
+    handles.push(
+      this.timers.schedule(deadlineAt - now, () =>
         this.end(sessionId).catch((error: unknown) =>
           this.logger.error(`Session ${sessionId} did not end at the deadline: ${errorText(error)}`),
-        );
-      }),
+        ),
+      ),
     );
-    this.tracked.set(sessionId, { deadlineAt, cancel: () => cancels.forEach((cancel) => cancel()) });
+    this.tracked.set(sessionId, { deadlineAt, cancel: () => handles.forEach((handle) => handle.cancel()) });
   }
 
   /**

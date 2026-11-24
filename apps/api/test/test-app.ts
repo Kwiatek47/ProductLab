@@ -11,6 +11,7 @@ import { Timers } from '../src/common/timers';
 import { FakeLlmClient } from '../src/llm/fake-llm.client';
 import { LlmClient } from '../src/llm/llm.client';
 
+/** A clock that tests move forward by hand. It also runs the timers of the app. */
 export { FakeClock };
 
 /** A random source that always returns the same number. Tests change `value`. */
@@ -41,7 +42,7 @@ export async function createTestApp(
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (clock) {
     builder = builder.overrideProvider(Clock).useValue(clock);
-    // Session timers (spec 005/R15) fire when the test advances the fake clock.
+    // Timers follow the fake clock, so tests move time instead of sleeping.
     if (clock instanceof FakeClock) builder = builder.overrideProvider(Timers).useValue(clock);
   }
   if (overrides.random) {

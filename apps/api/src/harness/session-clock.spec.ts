@@ -2,6 +2,7 @@ import { FakeClock } from '../common/fake-clock';
 import { EventBus, SessionEvent } from '../events/event-bus';
 import type { SessionStatus } from '../generated/prisma/client';
 import { deferred, FakeLlmClient, interviewerReply } from '../llm/fake-llm.client';
+import { EMPTY_BOARD } from '../sessions/board';
 import type { MessageView } from '../sessions/session-views';
 import { EvaluationStarter } from './evaluation-starter';
 import { HarnessService } from './harness.service';
@@ -36,6 +37,7 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
       phase: { id: 'p1', key: 'system_design' },
       phaseEndsAt: this.deadlineAt,
       deadlineAt: this.deadlineAt,
+      board: EMPTY_BOARD,
       messages: [],
     });
   }
@@ -81,15 +83,18 @@ describe('SessionClock', () => {
     const bus = new EventBus();
     events = [];
     bus.subscribe((_sessionId, event) => events.push(event));
-    harness = new HarnessService(session, llm, bus, clock);
+    harness = new HarnessService(session, llm, bus, clock, clock);
     evaluations = new RecordingEvaluations();
     sessionClock = new SessionClock(session, harness, bus, clock, clock, evaluations);
   });
 
   afterEach(() => sessionClock.onModuleDestroy());
 
-  /** Lets the async work started by a timer finish. */
-  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  /** Lets the async work started by timers and turns finish. */
+  const settle = async () => {
+    await clock.settle();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
   const eventTypes = () => events.map((event) => event.type);
   const statuses = () => events.flatMap((event) => (event.type === 'session:status' ? [event.payload.status] : []));
 

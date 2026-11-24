@@ -1,4 +1,5 @@
 import type { Language, Level, MessageRole, SessionStatus } from '../generated/prisma/client';
+import type { Board } from '../sessions/board';
 import type { MessageView } from '../sessions/session-views';
 
 /** Everything the harness reads to take one turn. */
@@ -14,6 +15,8 @@ export interface TurnData {
   /** Milliseconds since the Unix epoch. */
   phaseEndsAt: number;
   deadlineAt: number;
+  /** The current board of the current phase, from the live state. */
+  board: Board;
   /** The conversation so far, oldest first. */
   messages: { role: MessageRole; text: string }[];
 }

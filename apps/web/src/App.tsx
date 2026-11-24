@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { api, ApiError, onUnauthorized, type User } from './api';
+import { AdminPage } from './pages/AdminPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { SessionPage } from './pages/SessionPage';
@@ -12,7 +13,8 @@ type AuthState =
   | { status: 'user'; user: User };
 
 /**
- * App shell with the routes: /login, / (home) and /sessions/:id.
+ * App shell with the routes: /login, / (home), /sessions/:id and /admin
+ * (only for ADMIN; a USER goes to /, spec 002/A12).
  * Without a login session every page goes to /login (spec 001, "User
  * interface"). After login the user goes to /.
  */
@@ -65,11 +67,17 @@ export function App() {
                   await api.logout().catch(() => undefined);
                   setAuth({ status: 'anonymous' });
                 }}
+                onUserChange={(changed) => setAuth({ status: 'user', user: changed })}
+                onAccountDeleted={() => setAuth({ status: 'anonymous' })}
               />
             ),
           )}
         />
         <Route path="/sessions/:id" element={loggedIn(<SessionPage />)} />
+        <Route
+          path="/admin"
+          element={loggedIn(user?.role === 'ADMIN' ? <AdminPage user={user} /> : <Navigate to="/" replace />)}
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </BrowserRouter>

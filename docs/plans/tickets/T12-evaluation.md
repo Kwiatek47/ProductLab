@@ -40,6 +40,7 @@ After the session ends, a separate evaluator scores it in the background, and th
 - [ ] `007/A8`: A session left in `EVALUATING` at startup is evaluated.
 - [ ] `007/A9`: Manual: "Zakończ i oceń" shows 3.2, then 3.3 fully filled.
 - [ ] `007/A11`: Manual: an empty session that runs out of time shows 3.5.
+- [ ] `002/A6` (best score part, moved from T09 on 2026-11-24): `GET /api/tasks/available` returns `bestScore` 66 for a task with a `COMPLETED` session scored 66. Add the case to `apps/api/test/available-tasks.e2e-spec.ts`. Also fill `averageScore` in the admin task list (T10).
 
 ## Test boundaries
 
