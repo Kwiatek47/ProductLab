@@ -84,7 +84,7 @@ An admin creates, edits, archives and restores tasks, with hidden notes for the 
 After the merge with 152388c (T09, T19):
 - `prisma migrate deploy` on `productlab_t10`: no pending migrations. `20261124185506_add_task_seed_key` is the last of the 3 migrations; 152388c added none.
 - `pnpm --filter api typecheck`, `lint`, `build`: exit 0. `pnpm --filter api test`: 48 of 48 passed (10 suites). `prisma:check`: "No difference detected."
-- `pnpm --filter api test:e2e` (`productlab_t10`, Redis index 10): 132 of 132 passed (13 suites) in 4 of 5 runs. 1 run had 1 failure in T05's "returns the full state of an own session, without the hidden notes" (join gave NOT_FOUND); see "Open issues".
+- `pnpm --filter api test:e2e` (`productlab_t10`, Redis index 10): 132 of 132 passed (13 suites) in 4 of 5 runs. 1 run had 1 failure in T05's "returns the full state of an own session, without the hidden notes" (join gave NOT_FOUND). After the cleanup fix below: 132 of 132 passed in 5 of 5 runs in a row; `productlab_t10` keeps only the 6 seed tasks. api typecheck and lint: exit 0.
 - `pnpm --filter web test`: 89 of 89 passed (10 files). `typecheck`, `lint`: exit 0. `build`: built.
 
 Before the merge:
@@ -101,7 +101,7 @@ Before the merge:
 - `/code-review` (medium) found 7 issues. Fixed: seed duplicates after a rename (seed key), empty last page after an archive, search longer than 120 characters, silent modes load error. Not fixed: see "Open issues".
 
 ### Open issues
-- Flaky e2e between T09 and T05 (not T10 code): `available-tasks.e2e-spec.ts` creates active MID tasks and in `afterAll` deletes them with their sessions. `live-session.e2e-spec.ts` and `sessions.e2e-spec.ts` draw MID tasks at the same time, so a live session can be drawn on a T09 test task and deleted under it (seen once in 5 runs). It is more likely now that the database holds only the 6 seed tasks. Possible fix in T09's test: delete only the sessions of its own users, and archive its tasks instead of deleting the ones that other users' sessions use.
+- Fixed: flaky e2e between T09 and T05. `available-tasks.e2e-spec.ts` deleted every session on its tasks in `afterAll`, also live sessions that parallel suites had drawn on them. Commit c56255c deletes only the sessions of its own users, deletes its tasks without sessions, and archives the rest. `admin-tasks.e2e-spec.ts` follows the same rule.
 - Before the merge, my admin suite left its tasks in the database. With more than 100 active tasks, T09's "shows SOLVED ..." test failed, because it reads only the first 100. The suite now deletes its tasks; I also removed 151 old test tasks from `productlab_t10`.
 - `ADMIN_EMAIL` stays effective: Docker runs the seed at every start, so a demoted `ADMIN_EMAIL` user becomes admin again after a restart. Documented in `docs/api.md` and `.env.example` ("remove the value once the first admin exists"). The author may prefer "only when no admin exists".
 - The seed promotes only a registered user. The first admin must register, then run the seed again or restart `api`. No password is read from the environment.

@@ -51,10 +51,18 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
     await prisma.user.update({ where: { id: admin.id }, data: { role: 'ADMIN' } });
   });
 
+  /** Users this suite registered. The cleanup deletes only their sessions, never another suite's. */
+  const ownUserIds: string[] = [];
+
+  /**
+   * Deletes this suite's sessions and its tasks. A task that a parallel suite
+   * has drawn keeps that session and is archived instead of deleted.
+   */
   afterAll(async () => {
     const ours = { title: { contains: suiteToken } };
-    await prisma.session.deleteMany({ where: { task: ours } });
-    await prisma.task.deleteMany({ where: ours });
+    await prisma.session.deleteMany({ where: { userId: { in: [user.id, admin.id, ...ownUserIds] }, task: ours } });
+    await prisma.task.deleteMany({ where: { ...ours, sessions: { none: {} } } });
+    await prisma.task.updateMany({ where: ours, data: { archived: true } });
     await app.close();
   });
 
@@ -302,6 +310,7 @@ describe('Admin task catalog (real PostgreSQL and Redis)', () => {
       await seedTasks(prisma);
       const id = await createdTaskId();
       const player = await registerUser(app);
+      ownUserIds.push(player.id);
       const oldSession = await prisma.session.create({
         data: {
           userId: user.id,
