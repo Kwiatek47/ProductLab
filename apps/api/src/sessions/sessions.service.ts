@@ -89,7 +89,9 @@ export class SessionsService {
 
   /** Deletes the live state of sessions that no longer exist, for example after an account delete (spec 001/R9). */
   async forgetLiveStates(sessionIds: string[]): Promise<void> {
-    await Promise.all(sessionIds.map((sessionId) => this.liveStates.delete(sessionId)));
+    await Promise.all(
+      sessionIds.flatMap((sessionId) => [this.liveStates.delete(sessionId), this.boards.forget(sessionId)]),
+    );
   }
 
   /** Throws 404 when the session does not exist or belongs to another user. */

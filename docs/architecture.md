@@ -151,7 +151,7 @@ Redis has 4 roles:
 - Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again. A set per user (`user-login-sessions:<userId>`) lists the ids of their login sessions, so account delete can end all of them. A login adds its id and drops ids that already expired; each authenticated request adds its id again.
 - Login rate limit: one sorted set of attempt times per client IP (`login-attempts:<ip>`), kept for 60 seconds. A Lua script checks and records an attempt in one step.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes.
-- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing. `live-session:<id>` holds the current phase and the deadlines. `live-board:<id>` is a hash with one field per phase id: `{ version, board }`. A Lua script accepts a board only with the next version. The board has its own key, so board writes and the rest of the live state never overwrite each other.
+- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing. `live-session:<id>` holds the current phase and the deadlines. `live-board:<id>` is a hash with one field per phase id: `{ version, board }`. A Lua script accepts a board only with the next version. The board has its own key, so board writes and the rest of the live state never overwrite each other. Account delete removes both keys and cancels the pending board save, the pending own turn and the last board the harness saw.
 
 Redis and PostgreSQL never talk to each other directly. The API server moves data between them in 4 situations:
 

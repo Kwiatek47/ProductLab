@@ -64,6 +64,10 @@ export class LiveBoardStore {
     await this.redis.multi().hsetnx(key, phaseId, JSON.stringify(board)).expire(key, ttlSeconds).exec();
   }
 
+  async delete(sessionId: string): Promise<void> {
+    await this.redis.del(liveBoardKey(sessionId));
+  }
+
   /** All live boards of a session, by phase id. Empty when Redis lost them. */
   async getAll(sessionId: string): Promise<Map<string, VersionedBoard>> {
     const fields = await this.redis.hgetall(liveBoardKey(sessionId));

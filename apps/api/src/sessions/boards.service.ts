@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy } from '@nestjs/common';
 import { findPhase } from '../catalog/definitions';
 import { TimerHandle, Timers } from '../common/timers';
 import type { Prisma, SessionPhase } from '../generated/prisma/client';
@@ -61,6 +61,11 @@ export class BoardsService implements OnModuleDestroy {
       // The live state is gone, for example after a Redis restart: PostgreSQL first (architecture.md, "Session resume").
       await this.store.seed(sessionId, phase.id, storedBoard(phase));
       result = await this.store.write(sessionId, phase.id, { version, board });
+      // An account delete may have removed the session after it was read (spec 001/R9): never leave its board behind.
+      if (!(await this.prisma.session.findUnique({ where: { id: sessionId }, select: { id: true } }))) {
+        await this.forget(sessionId);
+        throw new NotFoundException('Session not found');
+      }
     }
     if (result.status === 'stale') throw new StaleBoardVersionError(result.currentVersion);
     if (result.status === 'missing') throw new Error(`Board of phase ${phase.id} is missing in Redis`);
@@ -84,6 +89,16 @@ export class BoardsService implements OnModuleDestroy {
         data: { board: board as unknown as Prisma.InputJsonValue, boardVersion: version },
       });
     }
+  }
+
+  /**
+   * Drops the live boards and the pending save of a session that no longer
+   * exists, for example after an account delete (spec 001/R9).
+   */
+  async forget(sessionId: string): Promise<void> {
+    this.pendingSaves.get(sessionId)?.cancel();
+    this.pendingSaves.delete(sessionId);
+    await this.store.delete(sessionId);
   }
 
   onModuleDestroy(): void {

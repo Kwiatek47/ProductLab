@@ -258,6 +258,25 @@ describe('HarnessService', () => {
       expect(agentTexts()).toEqual(['Dlaczego cache?']);
     });
 
+    it('stop cancels a pending board change turn and forgets the last seen board', async () => {
+      sessions.setBoard(apiBoard);
+      await afterFirstQuestion();
+      sessions.setBoard({
+        ...apiBoard,
+        nodes: [...apiBoard.nodes, { id: 'n2', type: 'db', position: { x: 0, y: 0 }, data: { text: 'Users' } }],
+      });
+      harness.boardChanged('s1');
+
+      harness.stop('s1');
+      clock.advance(60_000);
+      await clock.settle();
+      expect(llm.requests).toHaveLength(1);
+
+      sessions.addUserMessage('Jestem z powrotem.');
+      await harness.handle('s1', { type: 'user-message' });
+      expect(lastPrompt()).toContain('- added service "API"');
+    });
+
     it('still asks the first question when a board change replaces the first turn', async () => {
       const slow = deferred<string>();
       llm.reply(slow.promise, interviewerReply(''), interviewerReply('Od czego zaczniesz?'));
