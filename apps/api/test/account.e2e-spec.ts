@@ -8,6 +8,7 @@ import { seedTasks } from '../src/catalog/seed-tasks';
 import { Prisma } from '../src/generated/prisma/client';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { REDIS } from '../src/redis/redis.module';
+import { liveBoardKey } from '../src/sessions/live-board.store';
 import { liveSessionKey, SessionStateStore } from '../src/sessions/session-state.store';
 import { SessionsService } from '../src/sessions/sessions.service';
 import { createTestApp, uniqueClientIp } from './test-app';
@@ -118,8 +119,16 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
     const answer = nextAgentMessage(socket);
     await send(socket, 'message:send', { text: 'Zacznę od klienta i serwisu.' });
     await answer;
-    // T08 releases requirements; until then the test writes one row itself.
     const phase = await prisma.sessionPhase.findFirstOrThrow({ where: { sessionId } });
+    // A board in the live state (spec 004): the delete must remove `live-board:<sessionId>` too.
+    const board = await send(socket, 'board:update', {
+      phaseId: phase.id,
+      version: 1,
+      nodes: [{ id: 'n1', type: 'service', position: { x: 0, y: 0 }, data: { text: 'API' } }],
+      edges: [],
+    });
+    expect(board).toEqual({ ok: true, data: { phaseId: phase.id, version: 1 } });
+    // T08 releases requirements; until then the test writes one row itself.
     await prisma.requirement.create({
       data: { sessionId, sessionPhaseId: phase.id, text: 'Obsłuż 10 razy więcej użytkowników.', releasedAt: new Date() },
     });
@@ -242,7 +251,7 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       const ids = await ownedIds(user.id, [user.cookie, secondCookie]);
       const { taskId } = await prisma.session.findUniqueOrThrow({ where: { id: sessionId } });
       expect(ids.messageIds.length).toBeGreaterThanOrEqual(3);
-      expect(await redisKeysOf(ids)).not.toEqual([]);
+      expect(await redisKeysOf(ids)).toEqual(expect.arrayContaining([liveSessionKey(sessionId), liveBoardKey(sessionId)]));
       const disconnected = new Promise<string>((resolve) => socket.once('disconnect', resolve));
 
       const response = await deleteAccount(user.cookie).expect(204);

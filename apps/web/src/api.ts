@@ -1,5 +1,7 @@
 /** Client for the REST API. Contracts: docs/api.md. */
 
+import type { Board } from './board';
+
 export type Role = 'USER' | 'ADMIN';
 export type Language = 'PL' | 'EN';
 
@@ -190,7 +192,7 @@ export interface MessageView {
 }
 
 export interface PhaseState extends PhaseSummary {
-  board: unknown;
+  board: Board;
   boardVersion: number;
   startedAt: string | null;
   endsAt: string | null;

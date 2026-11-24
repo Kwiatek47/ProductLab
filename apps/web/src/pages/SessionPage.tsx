@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api, notifyUnauthorized, type MessageView, type SessionState, type SessionStatus } from '../api';
+import { BoardPanel, type BoardUpdate } from '../components/BoardPanel';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
 
@@ -13,9 +14,9 @@ type View =
 const MAX_MESSAGE_LENGTH = 2000;
 
 /**
- * Session screen, artboard "3. Sesja". Brief before the start (state 1.1)
- * and the conversation after "Zaczynamy" (state 1.2). The board (T06),
- * clocks and end (T07), requirements and live notes (T08) come later.
+ * Session screen, artboard "3. Sesja". Brief before the start (state 1.1),
+ * then the board and the conversation (state 1.2). Clocks and end (T07),
+ * requirements and live notes (T08) come later.
  */
 export function SessionPage() {
   const { id = '' } = useParams();
@@ -82,6 +83,11 @@ export function SessionPage() {
     const socket = socketRef.current;
     return socket ? socket.request<T>(event, payload) : Promise.reject(new Error('No connection'));
   };
+  // The phase the user works on: the active one, else the last started one.
+  const boardPhase =
+    state.phases.find((phase) => phase.status === 'ACTIVE') ??
+    [...state.phases].reverse().find((phase) => phase.startedAt !== null) ??
+    state.phases[0];
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
@@ -110,8 +116,25 @@ export function SessionPage() {
           }}
         />
       ) : (
-        <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[1fr_380px]">
-          <BoardPlaceholder />
+        <main className="grid flex-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+          {boardPhase && (
+            <BoardPanel
+              // A new phase gets a new board component with its own version.
+              key={boardPhase.id}
+              phase={boardPhase}
+              readOnly={state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
+              send={(update: BoardUpdate) => request('board:update', update)}
+              reload={async () => {
+                const fresh = await request<SessionState>('session:join', { sessionId: id });
+                setView((current) =>
+                  current.kind === 'ready'
+                    ? { kind: 'ready', state: { ...fresh, messages: mergeMessages(fresh.messages, current.state.messages) } }
+                    : current,
+                );
+                return fresh.phases.find((phase) => phase.id === boardPhase.id);
+              }}
+            />
+          )}
           <Conversation
             state={state}
             onSend={async (text) => {
@@ -227,22 +250,6 @@ function Brief({ state, onBack, onStart }: BriefProps) {
         </div>
       </section>
     </main>
-  );
-}
-
-/** Place of the board until T06. State 1.2 shows an empty board with a hint. */
-function BoardPlaceholder() {
-  return (
-    <section
-      aria-label="Tablica"
-      className="flex min-h-64 items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-white p-6 text-center text-slate-500"
-    >
-      <p>
-        Tutaj będzie Twoja tablica.
-        <br />
-        Agent nigdy jej nie edytuje.
-      </p>
-    </section>
   );
 }
 
