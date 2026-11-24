@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/modes`, `POST /api/sessions` (without `taskId`), `DELETE /api/sessions/:id`, and the WebSocket events `session:join`, `session:start` and `message:send` with `message:new`, `agent:thinking` and `session:status`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -55,6 +55,8 @@ Login cookie (spec 001/R4):
 Bodies:
 - `POST /api/auth/register` takes `{ email, password, displayName }`. Email is a valid email, stored in lower case. Password has 8 to 72 characters. Display name has 1 to 40 characters and is not only spaces.
 - `POST /api/auth/login` takes `{ email, password }`.
+- `PUT /api/users/me` takes `{ displayName, defaultLanguage }` (spec 001/R8). Both fields are required. Display name has the register rules. `defaultLanguage` is `PL` or `EN`; another value gives 400 with the message `must be PL or EN`. The response 200 is the user, as in `GET /api/auth/me`.
+- `DELETE /api/users/me` (spec 001/R9, R12) deletes the user and, in cascade, all their sessions and everything below them. Then it stops their live sessions, deletes their Redis entries and ends all their login sessions, which closes their WebSocket connections (`disconnect` with `io server disconnect`). The response 204 clears the cookie with `Max-Age=0`. The only user with the role `ADMIN` gets 409 with message `The only admin cannot delete the account`, and nothing is deleted.
 - Register (201), login (200) and `GET /api/auth/me` (200) return the user: `{ id, email, displayName, role, defaultLanguage }`. `role` is `USER` or `ADMIN`, `defaultLanguage` is `PL` or `EN`.
 - Login with a wrong email or a wrong password returns the same 401: message `Wrong email or password`.
 - A protected endpoint without a valid login session returns 401 with message `Login required`.

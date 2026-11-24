@@ -82,6 +82,11 @@ export class SessionsService {
     throw new ConflictException('Only a CREATED session can be deleted');
   }
 
+  /** Deletes the live state of sessions that no longer exist, for example after an account delete (spec 001/R9). */
+  async forgetLiveStates(sessionIds: string[]): Promise<void> {
+    await Promise.all(sessionIds.map((sessionId) => this.liveStates.delete(sessionId)));
+  }
+
   /** Throws 404 when the session does not exist or belongs to another user. */
   async assertOwner(userId: string, sessionId: string): Promise<void> {
     const session = await this.prisma.session.findFirst({
@@ -185,6 +190,11 @@ export class SessionsService {
       deadlineAt: session.deadlineAt.getTime(),
     };
     await this.liveStates.save(rebuilt);
+    // An account delete may have removed the session after it was read (spec 001/R9): never leave its state behind.
+    if (!(await this.prisma.session.findUnique({ where: { id: session.id }, select: { id: true } }))) {
+      await this.liveStates.delete(session.id);
+      throw new NotFoundException('Session not found');
+    }
     return rebuilt;
   }
 
