@@ -244,6 +244,24 @@ export interface AgentAudio {
   mimeType: string;
 }
 
+/** Response of GET /api/sessions/:id/evaluation (spec 007/R7): the result of a COMPLETED session. */
+export interface EvaluationView {
+  sessionId: string;
+  /** From 0 to 100 (spec 007/R4). */
+  overallScore: number;
+  /** Exactly 3 texts, in the session language. */
+  strengths: string[];
+  /** Exactly 3 texts, in the session language. */
+  improvements: string[];
+  createdAt: string;
+  /** Criteria grouped by phase, in the order of the session phases. */
+  phases: {
+    key: string;
+    name: string;
+    criteria: { key: string; name: string; score: number; justification: string }[];
+  }[];
+}
+
 /** Body of POST /api/tasks (spec 002/R3). */
 export interface TaskInput {
   title: string;
@@ -307,6 +325,8 @@ export const api = {
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
   deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+  evaluation: (sessionId: string) =>
+    request<EvaluationView>('GET', `/api/sessions/${encodeURIComponent(sessionId)}/evaluation`),
   availableTasks: (page: number) =>
     request<Page<AvailableTask>>('GET', `/api/tasks/available?page=${page}&limit=${AVAILABLE_TASKS_PAGE_SIZE}`),
   /** The user's CREATED or IN_PROGRESS session, if any (spec 003/R5): at most one exists. */

@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { MessageView, ObservationView, RequirementView } from '../api';
 import { SocketError } from '../session-socket';
-import { createdState, FakeSessionSocket, startedState, stubFetch } from '../test-helpers';
+import { createdState, FakeSessionSocket, jsonResponse, startedState, stubFetch } from '../test-helpers';
 import { SessionPage } from './SessionPage';
 
 let socket: FakeSessionSocket;
@@ -278,6 +278,74 @@ describe('SessionPage', () => {
 
       expect(await screen.findByText('API')).toBeInTheDocument();
       expect(screen.queryByRole('list', { name: 'Paleta' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('end states (spec 007)', () => {
+    it('switches from 3.2 to 3.3 on session:status without a reload (007/A9)', async () => {
+      const fetch = stubFetch({
+        'GET /api/sessions/session-1/evaluation': () =>
+          jsonResponse(200, {
+            sessionId: 'session-1',
+            overallScore: 66,
+            strengths: ['S1', 'S2', 'S3'],
+            improvements: ['I1', 'I2', 'I3'],
+            createdAt: '2026-11-24T10:16:00.000Z',
+            phases: [
+              {
+                key: 'system_design',
+                name: 'Projekt systemu',
+                criteria: [{ key: 'scaling', name: 'Skalowanie', score: 3, justification: 'Brak shardingu.' }],
+              },
+            ],
+          }),
+      });
+      await openWithState({ ...startedState, status: 'EVALUATING' });
+      expect(await screen.findByRole('heading', { name: 'Oceniamy Twoją sesję' })).toBeInTheDocument();
+      expect(fetch).not.toHaveBeenCalled();
+
+      act(() => socket.emitFromServer('session:status', { status: 'COMPLETED' }));
+
+      expect(await screen.findByText('66')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Oceniamy Twoją sesję' })).not.toBeInTheDocument();
+      expect(screen.getByText('Brak shardingu.')).toBeInTheDocument();
+      expect(socket.sent.filter((sent) => sent.event === 'session:join')).toHaveLength(1);
+    });
+
+    it('keeps 3.3 when the evaluation finished before the end acknowledgement arrived', async () => {
+      stubFetch({
+        'GET /api/sessions/session-1/evaluation': () =>
+          jsonResponse(200, {
+            sessionId: 'session-1',
+            overallScore: 50,
+            strengths: ['S1', 'S2', 'S3'],
+            improvements: ['I1', 'I2', 'I3'],
+            createdAt: '2026-11-24T10:16:00.000Z',
+            phases: [],
+          }),
+      });
+      await openWithState(startedState);
+      socket.respond('session:end', () => {
+        // The offline evaluator can finish before the server sends the acknowledgement.
+        socket.emitFromServer('session:status', { status: 'EVALUATING' });
+        socket.emitFromServer('session:status', { status: 'COMPLETED' });
+        return { ...startedState, status: 'EVALUATING', endedAt: '2026-11-24T10:05:00.000Z' };
+      });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Zakończ' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Zakończ i oceń' }));
+
+      expect(await screen.findByText('50')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Oceniamy Twoją sesję' })).not.toBeInTheDocument();
+    });
+
+    it('shows 3.4 when the evaluation fails', async () => {
+      await openWithState({ ...startedState, status: 'EVALUATING' });
+      await screen.findByRole('heading', { name: 'Oceniamy Twoją sesję' });
+
+      act(() => socket.emitFromServer('session:status', { status: 'EVALUATION_FAILED' }));
+
+      expect(screen.getByRole('heading', { name: 'Nie udało się ocenić sesji' })).toBeInTheDocument();
     });
   });
 });
