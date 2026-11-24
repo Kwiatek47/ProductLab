@@ -8,15 +8,20 @@ import { playAudio, type Playback } from './player';
 export class AgentVoice {
   private readonly queue: AgentAudio[] = [];
   private current: Playback | null = null;
+  private recording = false;
 
   constructor(
     private enabled: boolean,
     private readonly onSpeakingChange: (speaking: boolean) => void,
   ) {}
 
-  /** Plays the audio now, or after the audio that plays. Ignored while the voice is off. */
+  /**
+   * Plays the audio now, or after the audio that plays. Ignored while the
+   * voice is off, and while the user records: the agent never talks over the
+   * user (spec 006/R5). The text answer stays in the conversation.
+   */
   enqueue(audio: AgentAudio): void {
-    if (!this.enabled) return;
+    if (!this.enabled || this.recording) return;
     this.queue.push(audio);
     if (!this.current) this.playNext();
   }
@@ -25,6 +30,11 @@ export class AgentVoice {
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) this.stop();
+  }
+
+  /** The user started or ended a recording. */
+  setRecording(recording: boolean): void {
+    this.recording = recording;
   }
 
   stop(): void {

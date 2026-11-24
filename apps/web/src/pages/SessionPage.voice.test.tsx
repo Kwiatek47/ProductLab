@@ -185,6 +185,35 @@ describe('SessionPage voice (spec 006)', () => {
     expect(talk).toBeEnabled();
   });
 
+  it('R5: plays no agent audio that arrives while the user records', async () => {
+    voice.startRecording.mockResolvedValue(fakeRecorder());
+    socket.respond('voice:send', () => voiceMessage);
+    const talk = await openSession();
+
+    fireEvent.pointerDown(talk, { button: 0 });
+    await waitFor(() => expect(talk).toHaveAttribute('aria-pressed', 'true'));
+    act(() => socket.emitFromServer('agent:audio', { messageId: 'm1', audio: new ArrayBuffer(1), mimeType: 'audio/mpeg' }));
+    fireEvent.pointerUp(talk);
+    await waitFor(() => expect(sentEvents('voice:send')).toHaveLength(1));
+
+    expect(voice.playAudio).not.toHaveBeenCalled();
+    voice.playAudio.mockReturnValue(fakePlayback());
+    act(() => socket.emitFromServer('agent:audio', { messageId: 'm3', audio: new ArrayBuffer(1), mimeType: 'audio/mpeg' }));
+    expect(voice.playAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it('R5: tells the server that the recording ended when sending it fails on the client', async () => {
+    voice.startRecording.mockResolvedValue(fakeRecorder());
+    const talk = await openSession();
+
+    fireEvent.pointerDown(talk, { button: 0 });
+    await waitFor(() => expect(talk).toHaveAttribute('aria-pressed', 'true'));
+    fireEvent.pointerUp(talk);
+
+    expect(await screen.findByText(/Nie udało się wysłać nagrania/)).toBeInTheDocument();
+    expect(sentEvents('voice:recording').map((sent) => sent.payload)).toEqual([{ active: true }, { active: false }]);
+  });
+
   it('R7: shows an error after VOICE_FAILED, and the text field still works', async () => {
     voice.startRecording.mockResolvedValue(fakeRecorder());
     socket.respond('voice:send', () => {
@@ -276,6 +305,12 @@ describe('SessionPage voice (spec 006)', () => {
 
       await waitFor(() => expect(playback.stop).toHaveBeenCalled());
       expect(screen.queryByText('Agent mówi')).not.toBeInTheDocument();
+    });
+
+    it('is disabled when the session is no longer in progress', async () => {
+      await openSession({ ...startedState, status: 'EVALUATING' });
+
+      expect(screen.getByRole('button', { name: 'Głos agenta włączony' })).toBeDisabled();
     });
 
     it('shows the switch off when the joined state has the voice off', async () => {

@@ -33,8 +33,8 @@ export interface SocketData {
   auth: Authenticated;
   /** The session this socket joined with `session:join`. */
   sessionId?: string;
-  /** True between `voice:recording` with `active: true` and the end of that recording. */
-  recording?: boolean;
+  /** Set between `voice:recording` with `active: true` and the end of that recording. */
+  recording?: { startedBeforeThinking: boolean };
 }
 
 export type AuthenticatedSocket = Socket<
@@ -66,7 +66,8 @@ const MAX_MESSAGE_LENGTH = 2000;
  * Session events: spec 005. Voice: spec 006. Every client event gets an acknowledgement.
  */
 // A recording of 60 seconds must fit in one message (spec 006/R1). The Socket.IO default is 1 MB.
-@WebSocketGateway({ maxHttpBufferSize: MAX_AUDIO_BYTES + 500_000 })
+// HTTP polling sends binary data as base64, 4/3 of its size, so the limit covers that too.
+@WebSocketGateway({ maxHttpBufferSize: Math.ceil((MAX_AUDIO_BYTES * 4) / 3) + 500_000 })
 export class RealtimeGateway
   implements OnGatewayInit<Server>, OnGatewayConnection<AuthenticatedSocket>, OnGatewayDisconnect<AuthenticatedSocket>
 {
@@ -182,8 +183,11 @@ export class RealtimeGateway
         const { audio, mimeType } = await validateRecording(payload);
         const userId = socket.data.auth.user.id;
         const language = await this.sessions.languageOfRunning(userId, sessionId);
-        // The user cannot interrupt the agent (spec 006/R4).
-        if (this.harness.isThinking(sessionId)) throw new WsError('INVALID_STATE', 'The agent is answering');
+        // The user cannot interrupt the agent (spec 006/R4). A recording that started
+        // before the agent began to think is kept: it answers the agent, it does not interrupt it.
+        if (this.harness.isThinking(sessionId) && !socket.data.recording?.startedBeforeThinking) {
+          throw new WsError('INVALID_STATE', 'The agent is answering');
+        }
         const text = await this.transcribe(sessionId, audio, mimeType, language);
         const message = await this.sessions.addUserMessage(userId, sessionId, text, 'VOICE');
         this.bus.publish(sessionId, { type: 'message:new', payload: message });
@@ -216,7 +220,7 @@ export class RealtimeGateway
       const sessionId = joinedSession(socket);
       const { active } = await validatePayload(VoiceRecordingDto, payload);
       if (active) {
-        socket.data.recording = true;
+        socket.data.recording = { startedBeforeThinking: !this.harness.isThinking(sessionId) };
         this.harness.setRecording(sessionId, true);
       } else {
         this.endRecording(socket, sessionId);
@@ -225,7 +229,7 @@ export class RealtimeGateway
   }
 
   private endRecording(socket: AuthenticatedSocket, sessionId: string): void {
-    socket.data.recording = false;
+    socket.data.recording = undefined;
     this.harness.setRecording(sessionId, false);
   }
 
@@ -268,6 +272,8 @@ export class RealtimeGateway
    */
   private async sendAgentAudio(server: Server, sessionId: string, message: MessageView): Promise<void> {
     if (!this.textToSpeech.available || !message.text.trim()) return;
+    // The agent never talks over a user who records (product.md, "Voice"). The text stays.
+    if (this.harness.isRecording(sessionId)) return;
     try {
       const voice = await this.sessions.agentVoice(sessionId);
       if (!voice?.enabled) return;

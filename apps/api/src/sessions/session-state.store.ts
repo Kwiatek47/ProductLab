@@ -13,8 +13,6 @@ export interface LiveSessionState {
   currentPhaseOrder: number;
   phaseEndsAt: number;
   deadlineAt: number;
-  /** Speaker switch (spec 006/R8). Absent means on: a session starts with the agent voice on. */
-  voiceOutput?: boolean;
 }
 
 /** Where live session state lives. The core implementation is Redis (architecture.md, "Scaling path"). */
@@ -22,6 +20,12 @@ export abstract class SessionStateStore {
   abstract save(state: LiveSessionState): Promise<void>;
   abstract get(sessionId: string): Promise<LiveSessionState | undefined>;
   abstract delete(sessionId: string): Promise<void>;
+  /**
+   * The speaker switch (spec 006/R8), stored apart from the rest of the state,
+   * so a switch never overwrites a parallel state change. Undefined: never set.
+   */
+  abstract getVoiceOutput(sessionId: string): Promise<boolean | undefined>;
+  abstract saveVoiceOutput(sessionId: string, enabled: boolean): Promise<void>;
 }
 
 /** Only a cleanup limit: no session lasts this long. */
@@ -43,8 +47,21 @@ export class RedisSessionStateStore extends SessionStateStore {
   }
 
   async delete(sessionId: string): Promise<void> {
-    await this.redis.del(liveSessionKey(sessionId));
+    await this.redis.del(liveSessionKey(sessionId), voiceOutputKey(sessionId));
   }
+
+  async getVoiceOutput(sessionId: string): Promise<boolean | undefined> {
+    const raw = await this.redis.get(voiceOutputKey(sessionId));
+    return raw === null ? undefined : raw === 'on';
+  }
+
+  async saveVoiceOutput(sessionId: string, enabled: boolean): Promise<void> {
+    await this.redis.set(voiceOutputKey(sessionId), enabled ? 'on' : 'off', 'EX', ttlSeconds);
+  }
+}
+
+function voiceOutputKey(sessionId: string): string {
+  return `${liveSessionKey(sessionId)}:voice-output`;
 }
 
 /** Redis key of the live state of a session. */

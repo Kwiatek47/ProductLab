@@ -168,16 +168,14 @@ export class SessionsService {
   async agentVoice(sessionId: string): Promise<{ enabled: boolean; language: Language } | undefined> {
     const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { language: true } });
     if (!session) return undefined;
-    const live = await this.liveStates.get(sessionId);
-    return { enabled: live?.voiceOutput ?? true, language: session.language };
+    const enabled = await this.liveStates.getVoiceOutput(sessionId);
+    return { enabled: enabled ?? true, language: session.language };
   }
 
   /** Turns the agent voice on or off for an own session in progress (spec 006/R8). */
   async setVoiceOutput(userId: string, sessionId: string, enabled: boolean): Promise<void> {
-    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
-    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
-    const live = await this.liveState(session);
-    await this.liveStates.save({ ...live, voiceOutput: enabled });
+    await this.languageOfRunning(userId, sessionId);
+    await this.liveStates.saveVoiceOutput(sessionId, enabled);
   }
 
   /** Stores an agent message (spec 005/R19). Used by the harness. */

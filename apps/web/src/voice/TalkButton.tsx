@@ -80,6 +80,8 @@ export function TalkButton({ available, blocked, onRecordingChange, onSend }: Ta
       .then((recording) => callbacks.current.onSend(recording))
       .then(() => setNotice(''))
       .catch((error: unknown) => {
+        // The server may not have got the recording, so it must hear that the recording ended.
+        callbacks.current.onRecordingChange(false);
         if (!(error instanceof SocketError)) setNotice(texts.sendFailed);
         else if (error.code === 'VOICE_FAILED') setNotice(texts.voiceFailed);
         else if (error.code === 'INVALID_STATE') setNotice(texts.agentBusy);

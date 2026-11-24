@@ -184,5 +184,20 @@ describe('HarnessService', () => {
       expect(llm.requests).toHaveLength(0);
       expect(events).toEqual([]);
     });
+
+    it('drops an own-initiative answer when the user starts recording during the call', async () => {
+      const slow = deferred<string>();
+      llm.reply(slow.promise);
+      const turn = harness.handle('s1', { type: 'silence' as TurnTrigger });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      harness.setRecording('s1', true);
+      slow.resolve(interviewerReply('Too late'));
+      await turn;
+
+      expect(agentTexts()).toEqual([]);
+      expect(sessions.saved).toEqual([]);
+      expect(harness.isThinking('s1')).toBe(false);
+    });
   });
 });

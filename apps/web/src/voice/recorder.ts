@@ -44,15 +44,22 @@ export async function startRecording(): Promise<VoiceRecorder> {
     const denied = error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError');
     throw new MicrophoneError(denied);
   }
-  const mimeType = preferredTypes.find((type) => MediaRecorder.isTypeSupported(type));
-  const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond });
-  const chunks: Blob[] = [];
-  recorder.addEventListener('dataavailable', (event) => {
-    if (event.data.size > 0) chunks.push(event.data);
-  });
   const release = () => stream.getTracks().forEach((track) => track.stop());
+  const mimeType = preferredTypes.find((type) => MediaRecorder.isTypeSupported(type));
+  const chunks: Blob[] = [];
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond });
+    recorder.addEventListener('dataavailable', (event) => {
+      if (event.data.size > 0) chunks.push(event.data);
+    });
+    recorder.start();
+  } catch {
+    // The browser cannot record this stream. Release the microphone.
+    release();
+    throw new MicrophoneError(false);
+  }
   const startedAt = performance.now();
-  recorder.start();
 
   return {
     stop(): Promise<Recording> {

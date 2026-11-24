@@ -464,6 +464,47 @@ describe('Voice over WebSocket (real PostgreSQL and Redis, fake LLM and fake voi
       expect(harness.isRecording(sessionId)).toBe(false);
     });
 
+    it('R5: sends no agent audio while the user records, so the agent does not talk over the user', async () => {
+      const { socket } = await startedSession();
+      const audioIds: string[] = [];
+      socket.on('agent:audio', (event: AudioEvent) => audioIds.push(event.messageId));
+      await send(socket, 'voice:recording', { active: true });
+      const callsBefore = textToSpeech.calls.length;
+      const answer = next<MessageEvent>(socket, 'message:new', agentMessage);
+
+      llm.reply(interviewerReply('Bez głosu'), interviewerReply('Z głosem'));
+      await send(socket, 'message:send', { text: 'Napisane w trakcie nagrania' });
+      await answer;
+      // The audio of a later message proves that the audio of the first one was never made.
+      await send(socket, 'voice:recording', { active: false });
+      const laterAudio = next<AudioEvent>(socket, 'agent:audio');
+      await send(socket, 'message:send', { text: 'Po nagraniu' });
+      const later = await laterAudio;
+
+      expect(audioIds).toEqual([later.messageId]);
+      expect(textToSpeech.calls.slice(callsBefore).map((call) => call.text)).toEqual(['Z głosem']);
+    });
+
+    it('R4: accepts a recording that started before the agent began to think', async () => {
+      const { socket, sessionId } = await startedSession();
+      await send(socket, 'voice:recording', { active: true });
+      const slow = deferred<string>();
+      llm.reply(slow.promise, interviewerReply('Odpowiedź na nagranie'));
+      const thinking = next<{ active: boolean }>(socket, 'agent:thinking', (payload) => payload.active);
+      await send(socket, 'message:send', { text: 'Wysłane tuż przed nagraniem' });
+      await thinking;
+      speechToText.reply('Dłuższa odpowiedź głosem.');
+      const answer = next<MessageEvent>(socket, 'message:new', (message) => message.text === 'Odpowiedź na nagranie');
+
+      const ack = await send<MessageEvent>(socket, 'voice:send', recording());
+      slow.resolve(interviewerReply('Odpowiedź na tekst'));
+
+      expect(ack.data).toMatchObject({ source: 'VOICE', text: 'Dłuższa odpowiedź głosem.' });
+      await answer;
+      const texts = (await messagesOf(sessionId)).map((message) => message.text);
+      expect(texts).not.toContain('Odpowiedź na tekst');
+    });
+
     it('gives VALIDATION_FAILED for a value that is not a boolean, and INVALID_STATE before a join', async () => {
       const { socket } = await startedSession();
       const fresh = await connect(await registerUser(app));

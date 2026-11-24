@@ -110,10 +110,16 @@ export function SessionPage() {
       );
     },
     onRecordingChange: (active) => {
+      agentVoiceRef.current?.setRecording(active);
       request('voice:recording', { active }).catch(() => undefined);
     },
     onSend: async ({ audio, mimeType, durationMs }) => {
-      showMessage(await request<MessageView>('voice:send', { audio, mimeType, durationMs }));
+      try {
+        showMessage(await request<MessageView>('voice:send', { audio, mimeType, durationMs }));
+      } finally {
+        // voice:send ends the recording on the server too.
+        agentVoiceRef.current?.setRecording(false);
+      }
     },
   };
 
@@ -320,7 +326,11 @@ function Conversation({ state, voice, onSend }: ConversationProps) {
     >
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2">
         <h2 className="font-semibold">Rozmowa</h2>
-        <SpeakerSwitch enabled={state.voiceOutput} available={state.voiceAvailable} onToggle={voice.onToggle} />
+        <SpeakerSwitch
+          enabled={state.voiceOutput}
+          available={state.voiceAvailable && state.status === 'IN_PROGRESS'}
+          onToggle={voice.onToggle}
+        />
       </div>
       <ol className="flex-1 space-y-3 overflow-y-auto p-4">
         {state.messages.map((message) => (

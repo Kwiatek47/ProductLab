@@ -96,6 +96,8 @@ export class HarnessService {
       });
       // Undefined: a newer event arrived during the call, so this answer is dropped (spec 005/R4).
       if (!result) return;
+      // The user started recording during the call: the agent must not speak on its own now (spec 006/R5).
+      if (isOwnInitiative(event.type) && this.isRecording(sessionId)) return;
       if (result.fallback) this.logger.warn(`Session ${sessionId}: the interviewer failed twice, fallback sent`);
 
       const message = await this.sessions.saveAgentMessage(sessionId, turn.phase.id, result.answer.say);

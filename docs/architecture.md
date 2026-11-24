@@ -149,7 +149,7 @@ Redis has 4 roles:
 - Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again.
 - Login rate limit: one sorted set of attempt times per client IP (`login-attempts:<ip>`), kept for 60 seconds. A Lua script checks and records an attempt in one step.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes.
-- Live session state: board, current phase, deadlines stored as timestamps, and the speaker switch (`voiceOutput`, absent means on). An API restart loses nothing. If Redis loses the state, it is rebuilt from PostgreSQL and the speaker switch is on again.
+- Live session state: board, current phase, deadlines stored as timestamps, and the speaker switch (own key `live-session:<id>:voice-output`, absent means on). An API restart loses nothing. If Redis loses the state, it is rebuilt from PostgreSQL and the speaker switch is on again.
 
 Redis and PostgreSQL never talk to each other directly. The API server moves data between them in 4 situations:
 
