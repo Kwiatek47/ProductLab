@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, type User } from '../api';
 import { TaskCatalog } from '../admin/TaskCatalog';
+import { UsersSection } from '../admin/UsersSection';
 import { initials } from '../initials';
 
 interface AdminPageProps {
@@ -9,13 +10,15 @@ interface AdminPageProps {
 }
 
 /**
- * Artboard "4. Panel admina" (spec 002/US3): count of active tasks and the
- * task catalog. The users section and the user count come with T17.
+ * Artboard "4. Panel admina" (spec 002/US3, US4): counts of active tasks
+ * and users, the task catalog and the users section with role changes.
  * The route is open only to admins (App.tsx).
  */
 export function AdminPage({ user }: AdminPageProps) {
   const [activeCount, setActiveCount] = useState<number | null>(null);
   const [countVersion, setCountVersion] = useState(0);
+  const [userCount, setUserCount] = useState<number | null>(null);
+  const showUserCount = useCallback((total: number) => setUserCount(total), []);
 
   useEffect(() => {
     let active = true;
@@ -58,8 +61,12 @@ export function AdminPage({ user }: AdminPageProps) {
           <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium shadow-sm">
             Aktywne zadania: {activeCount ?? '…'}
           </p>
+          <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm font-medium shadow-sm">
+            Użytkownicy: {userCount ?? '…'}
+          </p>
         </div>
         <TaskCatalog onChanged={() => setCountVersion((value) => value + 1)} />
+        <UsersSection currentUserId={user.id} onTotal={showUserCount} />
       </main>
     </div>
   );

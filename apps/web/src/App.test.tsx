@@ -132,6 +132,7 @@ describe('App', () => {
       'GET /api/modes': modes,
       'GET /api/tasks?archived=false&limit=1': () => jsonResponse(200, { items: [], total: 0, page: 1, limit: 1 }),
       'GET /api/tasks?archived=false&page=1&limit=20': () => jsonResponse(200, { items: [], total: 0, page: 1, limit: 20 }),
+      'GET /api/users?page=1&limit=20': () => jsonResponse(200, { items: [], total: 0, page: 1, limit: 20 }),
     });
     window.history.replaceState(null, '', '/admin');
 
@@ -150,6 +151,7 @@ describe('App', () => {
       'GET /api/sessions?status=CREATED,IN_PROGRESS&limit=1': emptyPage(1),
       'GET /api/tasks?archived=false&limit=1': emptyPage(1),
       'GET /api/tasks?archived=false&page=1&limit=20': emptyPage(20),
+      'GET /api/users?page=1&limit=20': emptyPage(20),
     });
     render(<App />);
 
@@ -169,6 +171,7 @@ describe('App', () => {
     expect(window.location.pathname).toBe('/');
     expect(screen.queryByRole('heading', { name: 'Panel admina' })).not.toBeInTheDocument();
     expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/api/tasks?archived=false&limit=1');
+    expect(fetch.mock.calls.map(([url]) => url)).not.toContain('/api/users?page=1&limit=20');
   });
 
   it('shows a server error, not the login page, when GET /api/auth/me returns 503', async () => {
