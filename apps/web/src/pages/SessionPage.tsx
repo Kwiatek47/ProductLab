@@ -101,7 +101,7 @@ export function SessionPage() {
       socket.on<{ status: SessionStatus }>('session:status', ({ status }) => {
         // After the end the agent voice stops (spec 006, with 005/R16).
         if (status !== 'IN_PROGRESS') agentVoice.setEnabled(false);
-        update((state) => ({ ...state, status }));
+        update((state) => withStatus(state, status));
       }),
       socket.on<PhaseProposal>('phase:proposed', (proposal) =>
         update((state) => ({ ...state, pendingPhaseProposal: proposal })),
@@ -619,6 +619,19 @@ function withPhaseChange(state: SessionState, { phase, endsAt }: PhaseChange): S
       }
       return candidate;
     }),
+  };
+}
+
+/**
+ * `session:status`: after the end (3.2 to 3.5) no phase is active any more,
+ * so the header marks the last phase as done.
+ */
+function withStatus(state: SessionState, status: SessionStatus): SessionState {
+  if (status === 'CREATED' || status === 'IN_PROGRESS') return { ...state, status };
+  return {
+    ...state,
+    status,
+    phases: state.phases.map((phase) => (phase.status === 'ACTIVE' ? { ...phase, status: 'DONE' } : phase)),
   };
 }
 
