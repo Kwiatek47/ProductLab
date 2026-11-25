@@ -32,7 +32,7 @@ export function PhaseProposalCard({ proposal, connected, onRespond }: PhasePropo
       aria-label="Propozycja zmiany fazy"
       className="flex flex-wrap items-center gap-3 border-b border-indigo-200 bg-indigo-50 px-4 py-3 text-sm sm:px-6"
     >
-      <p className="min-w-0 flex-1 text-indigo-900">
+      <p className="min-w-0 flex-1 basis-60 text-indigo-900">
         Agent proponuje przejście do fazy <strong>{proposal.nextPhase.name}</strong>.
       </p>
       <div className="flex gap-2">
