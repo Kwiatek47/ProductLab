@@ -130,16 +130,90 @@ function wireData(type: string, data: BoardNodeData): BoardNodeData {
   return { text: data.text ?? '' };
 }
 
-const cell = { width: 200, height: 120, columns: 4, x: 40, y: 40 };
+/** The box of a card on the board (`w-36` in BoardPanel), used until React Flow has measured it. */
+export const NODE_SIZE = { width: 144, height: 64 } as const;
 
-/** The first grid cell without a node near it: "a node in a free place" (spec 004, "User interface"). */
-export function freePosition(nodes: readonly { position: { x: number; y: number } }[]): { x: number; y: number } {
+/** Free space kept around a new element, so an edge label fits between neighbours. */
+const GAP = 48;
+/** Grid of places for new elements: columns are one element width plus 2 gaps apart. */
+const cell = { width: NODE_SIZE.width + 2 * GAP, height: NODE_SIZE.height + GAP, columns: 4, x: 40, y: 40 };
+
+interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface PlacedNode {
+  id?: string;
+  position: { x: number; y: number };
+  /** Set by React Flow after the node was rendered. */
+  measured?: { width?: number; height?: number };
+}
+
+function nodeBox(node: PlacedNode): Box {
+  return {
+    ...node.position,
+    width: node.measured?.width ?? NODE_SIZE.width,
+    height: node.measured?.height ?? NODE_SIZE.height,
+  };
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+/** Whether the segment from `a` to `b` passes through the box (Liang-Barsky clipping). */
+function segmentCrosses(a: { x: number; y: number }, b: { x: number; y: number }, box: Box): boolean {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  let enter = 0;
+  let leave = 1;
+  const sides: [number, number][] = [
+    [-dx, a.x - box.x],
+    [dx, box.x + box.width - a.x],
+    [-dy, a.y - box.y],
+    [dy, box.y + box.height - a.y],
+  ];
+  for (const [p, q] of sides) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const t = q / p;
+      if (p < 0) enter = Math.max(enter, t);
+      else leave = Math.min(leave, t);
+    }
+  }
+  return enter <= leave;
+}
+
+function centre(box: Box): { x: number; y: number } {
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/**
+ * The first grid place where a new element covers no element and no edge,
+ * with a gap around it: "a node in a free place" (spec 004, "User interface").
+ * An edge is the straight line between the centres of its elements.
+ */
+export function freePosition(
+  nodes: readonly PlacedNode[],
+  edges: readonly { source: string; target: string }[],
+): { x: number; y: number } {
+  const boxes = nodes.map(nodeBox);
+  const byId = new Map(nodes.flatMap((node, index) => (node.id ? [[node.id, boxes[index] as Box] as const] : [])));
+  const lines = edges.flatMap((edge) => {
+    const source = byId.get(edge.source);
+    const target = byId.get(edge.target);
+    return source && target ? [[centre(source), centre(target)] as const] : [];
+  });
   for (let index = 0; ; index += 1) {
     const x = cell.x + (index % cell.columns) * cell.width;
     const y = cell.y + Math.floor(index / cell.columns) * cell.height;
-    const taken = nodes.some(
-      (node) => Math.abs(node.position.x - x) < cell.width * 0.6 && Math.abs(node.position.y - y) < cell.height * 0.6,
-    );
+    const around = { x: x - GAP, y: y - GAP, width: NODE_SIZE.width + 2 * GAP, height: NODE_SIZE.height + 2 * GAP };
+    const taken =
+      boxes.some((box) => overlaps(around, box)) || lines.some(([from, to]) => segmentCrosses(from, to, around));
     if (!taken) return { x, y };
   }
 }

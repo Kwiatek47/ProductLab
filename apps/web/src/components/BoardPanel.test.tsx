@@ -107,7 +107,7 @@ describe('BoardPanel', () => {
       [1, ['client', 'db']],
       [2, ['client', 'db', 'queue']],
     ]);
-    expect(sent[1]?.nodes.map((node) => node.position.x)).toEqual([40, 240, 440]);
+    expect(sent[1]?.nodes.map((node) => node.position.x)).toEqual([40, 280, 520]);
   });
 
   it('syncRef sends the unsent changes at once and resolves after the acknowledgement, also after a send in flight', async () => {

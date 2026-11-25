@@ -262,7 +262,7 @@ export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload, syncRe
   const addNode = (type: string, label: string) => {
     setNodes((current) => [
       ...current.map((node) => ({ ...node, selected: false })),
-      { id: newElementId('n'), type, position: freePosition(current), data: newNodeData(type, label), selected: true },
+      { id: newElementId('n'), type, position: freePosition(current, edges), data: newNodeData(type, label), selected: true },
     ]);
     setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
   };
