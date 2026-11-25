@@ -26,6 +26,7 @@ import {
   type BoardNode,
 } from '../board';
 import { SocketError } from '../session-socket';
+import { PHONE_QUERY, useMediaQuery } from '../use-media-query';
 
 /** Payload of `board:update` (docs/api.md). */
 export interface BoardUpdate extends Board {
@@ -35,7 +36,7 @@ export interface BoardUpdate extends Board {
 
 export interface BoardPanelProps {
   phase: { id: string; key: string; name: string; board: Board; boardVersion: number };
-  /** Ended session or a phase that is not current: pan and zoom only (spec 004/R3, R8). */
+  /** Ended session or a phase that is not current: pan and zoom only (spec 004/R3, R8). Always on a phone. */
   readOnly: boolean;
   /** Sends `board:update`. Rejects with SocketError. */
   send: (update: BoardUpdate) => Promise<unknown>;
@@ -92,7 +93,10 @@ type Editing = { kind: 'node' | 'edge'; id: string; value: string };
  * its full state 0.5 s after the last change, one update at a time, and
  * reloads from the server after STALE_BOARD_VERSION.
  */
-export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
+export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload }: BoardPanelProps) {
+  // Below 768 px the board is only for viewing (spec 004/R8).
+  const phone = useMediaQuery(PHONE_QUERY);
+  const readOnly = readOnlyProp || phone;
   const [nodes, setNodes] = useState<ElementNode[]>(() => toNodes(phase.board));
   const [edges, setEdges] = useState<Edge[]>(() => toEdges(phase.board));
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -108,7 +112,8 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inFlight = useRef(false);
   const unmounted = useRef(false);
-  const readOnlyRef = useRef(readOnly);
+  // Only the session state stops sending: a change made just before a phone layout still goes out.
+  const readOnlyRef = useRef(readOnlyProp);
   const flushRef = useRef<() => void>(() => {});
 
   const schedule = useCallback(() => {
@@ -163,13 +168,13 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
 
   useEffect(() => {
     latest.current = { nodes, edges };
-    readOnlyRef.current = readOnly;
-    if (readOnly) {
+    readOnlyRef.current = readOnlyProp;
+    if (readOnlyProp) {
       clearTimeout(timer.current);
       return;
     }
     if (JSON.stringify(toWireBoard(nodes, edges)) !== serverBoard.current) schedule();
-  }, [nodes, edges, readOnly, schedule]);
+  }, [nodes, edges, readOnlyProp, schedule]);
 
   useEffect(() => {
     unmounted.current = false;
@@ -250,6 +255,7 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
           Tablica · {phase.name}
         </h2>
         {!readOnly && <p className="text-sm text-slate-500">Strzałki rysujesz od kropki do kropki.</p>}
+        {phone && !readOnlyProp && <p className="text-sm text-slate-500">Na telefonie tablica jest tylko do podglądu.</p>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {!readOnly && (
@@ -272,27 +278,31 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
           </ul>
         )}
         <div className="relative min-h-[24rem] flex-1 lg:min-h-[28rem]">
-          <ReactFlow<ElementNode, Edge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
-            onEdgesChange={(changes) => setEdges((current) => changes.applyTo(current))}
-            onConnect={onConnect}
-            onNodeDoubleClick={(_event, node) => !readOnly && startEditing('node', node.id)}
-            onEdgeDoubleClick={(_event, edge) => !readOnly && startEditing('edge', edge.id)}
-            nodesDraggable={!readOnly}
-            nodesConnectable={!readOnly}
-            elementsSelectable={!readOnly}
-            deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
-            zoomOnDoubleClick={false}
-            fitView={fitOnLoad}
-            fitViewOptions={{ maxZoom: 1 }}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background />
-            <Controls showInteractive={false} />
-          </ReactFlow>
+          {/* React Flow takes 100% of its parent. A percentage height of a flex item in a column
+              resolves to 0, so React Flow fills this absolute box instead. */}
+          <div className="absolute inset-0">
+            <ReactFlow<ElementNode, Edge>
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
+              onEdgesChange={(changes) => setEdges((current) => changes.applyTo(current))}
+              onConnect={onConnect}
+              onNodeDoubleClick={(_event, node) => !readOnly && startEditing('node', node.id)}
+              onEdgeDoubleClick={(_event, edge) => !readOnly && startEditing('edge', edge.id)}
+              nodesDraggable={!readOnly}
+              nodesConnectable={!readOnly}
+              elementsSelectable={!readOnly}
+              deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
+              zoomOnDoubleClick={false}
+              fitView={fitOnLoad}
+              fitViewOptions={{ maxZoom: 1 }}
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background />
+              <Controls showInteractive={false} />
+            </ReactFlow>
+          </div>
           {nodes.length === 0 && (
             <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-slate-500">
               {readOnly ? 'Pusta tablica.' : 'Pusta tablica. Kliknij element w palecie, żeby go dodać.'}

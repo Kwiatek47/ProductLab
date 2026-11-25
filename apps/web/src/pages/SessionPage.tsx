@@ -248,7 +248,8 @@ export function SessionPage() {
             )}
             <RequirementsList requirements={state.requirements} phases={state.phases} startedAt={state.startedAt} />
           </div>
-          <div className="flex min-w-0 flex-col gap-4">
+          {/* On a phone the board is read-only, so the conversation comes first (product.md, "Devices"). */}
+          <div className="flex min-w-0 flex-col gap-4 max-md:order-first">
             {state.liveNotes && <LiveNotesPanel observations={state.observations} />}
             <Conversation
               state={state}
@@ -284,7 +285,7 @@ function SessionHeader({ state, warned, canEnd, onEnd }: SessionHeaderProps) {
           {modeLabels[state.mode] ?? state.mode} · {levelLabels[state.level]} · język {languageLabels[state.language]}
         </p>
       </div>
-      <ol className="flex items-center gap-2 text-sm" aria-label="Fazy">
+      <ol className="flex flex-wrap items-center gap-2 text-sm" aria-label="Fazy">
         {state.phases.map((phase) => (
           <li
             key={phase.id}
