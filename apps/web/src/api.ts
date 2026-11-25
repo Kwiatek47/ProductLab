@@ -60,7 +60,7 @@ export function notifyUnauthorized(): void {
 const runningRequests = new Set<AbortController>();
 
 /**
- * Aborts every running request. After logout their answers (401) belong to
+ * Aborts every running request. After logout or account delete their answers (401) belong to
  * the old login session: they must not show an error or log out a new login.
  */
 function abortRunningRequests(): void {
@@ -381,7 +381,8 @@ export const api = {
   /** Ends the login session, then aborts the requests that are still running. */
   logout: () => request<void>('POST', '/api/auth/logout').finally(abortRunningRequests),
   updateProfile: (input: ProfileInput) => request<User>('PUT', '/api/users/me', input),
-  deleteAccount: () => request<void>('DELETE', '/api/users/me'),
+  /** Deletes the account, then aborts the requests that are still running. A failed delete keeps them. */
+  deleteAccount: () => request<void>('DELETE', '/api/users/me').then(abortRunningRequests),
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
   /** Deletes a session that is not in progress (spec 008/R3). */

@@ -162,6 +162,39 @@ describe('App', () => {
     expect(screen.getByRole('radio', { name: 'angielski' })).toBeChecked();
   });
 
+  it('aborts the requests still running at account delete, so a late 401 does not log out the next login', async () => {
+    const taskRequests: ((response: Response) => void)[] = [];
+    const fetch = stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, testUser),
+      'GET /api/modes': modes,
+      'GET /api/sessions?status=CREATED,IN_PROGRESS&limit=1': () => jsonResponse(200, { items: [], total: 0, page: 1, limit: 1 }),
+      'GET /api/tasks/available?page=1&limit=100': () => new Promise<Response>((resolve) => taskRequests.push(resolve)),
+      'DELETE /api/users/me': () => new Response(null, { status: 204 }),
+      'POST /api/auth/login': () => jsonResponse(200, testUser),
+    });
+    render(<App />);
+    expect(await screen.findByText('Ładowanie zadań…')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Profil: Anna Nowak' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Usuń konto' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tak, usuń konto' }));
+    expect(await screen.findByRole('tab', { name: 'Logowanie' })).toBeInTheDocument();
+    const tasksCall = fetch.mock.calls.find(([url]) => url === '/api/tasks/available?page=1&limit=100');
+    expect(tasksCall?.[1]?.signal?.aborted).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: testUser.email } });
+    fireEvent.change(screen.getByLabelText('Hasło'), { target: { value: 'correct horse 42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zaloguj się' }));
+    expect(await screen.findByRole('button', { name: 'Wyloguj' })).toBeInTheDocument();
+    await act(async () => {
+      taskRequests[0]?.(jsonResponse(401, { statusCode: 401, error: 'Unauthorized', message: 'Unauthorized' }));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('button', { name: 'Wyloguj' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Logowanie' })).not.toBeInTheDocument();
+  });
+
   it('deletes the account after confirmation and ends on the login page', async () => {
     const fetch = stubFetch({
       'GET /api/auth/me': () => jsonResponse(200, testUser),
