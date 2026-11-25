@@ -2,7 +2,7 @@
 id: T27
 title: Session screens - ended notes text, phone scroll, logout errors, end state header
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 7
 group: W7-A
