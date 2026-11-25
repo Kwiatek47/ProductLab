@@ -180,7 +180,7 @@ Checked on 2026-11-25 with real AI (`gpt-6-luna`, `gpt-6.2-sol`, ElevenLabs `scr
 - Works: real questions, live notes in every session, 1 released requirement per session, 13 real evaluations (0 failures), English sessions stay English, 1 schema break in 177 calls fixed by the retry (0 fallbacks).
 - Fixed: the agent never proposed the next phase when the candidate asked (now 6 of 6); silence turns repeated the last question; the agent voice stayed off after "Zaczynamy" until a reload.
 - Voice: 14 of 14 tries under 8 s (`006/A8` passes). "Mów" locks while the agent thinks and speaks (`006/A7`, without a real microphone).
-- NFR2 not met: p95 of the first text reply is 5.8 s (p50 3.2 s). The author decides.
+- NFR2: p95 of the first text reply is 5.8 s (p50 3.2 s). The author accepted a 6 s target on 2026-11-25, so it is met.
 - NFR17: OpenAI costs 0.01 to 0.04 USD per session. With voice on every message, 25 minutes of Product Decomposition costs 0.13 to 0.15 USD. The author decides.
 
 ## Longest chain and key tickets

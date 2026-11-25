@@ -279,3 +279,4 @@ The author decides these. Do not assume an answer. Record the decision in this f
 | 2026-11-24 | No deployment target in iterations 1 and 2. Everything runs locally with `docker compose up`. T23 (deploy step) waits until the author chooses a target. |
 | 2026-11-24 | The choice of AI models (T02) is deferred. The trial with real AI (T24) waits for it and no longer blocks T25. |
 | 2026-11-25 | AI models (T02): interviewer `gpt-6-luna`, evaluator `gpt-6.2-sol` (OpenAI); speech to text `scribe_v3`, text to speech `eleven_flash_v2_5` (ElevenLabs), with one Polish and one English voice. The names and voice ids live only in the local `.env`. The voice ids are not recorded here. |
+| 2026-11-25 | NFR2 is p95 under 6 s, not 5 s. The T24 trial measured p95 5.8 s for the first text reply; the time is the interviewer model call. |
