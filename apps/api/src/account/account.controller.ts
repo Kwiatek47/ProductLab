@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, HttpCode, Put, Res } from '@nestjs/common';
 import { ServerResponse } from 'node:http';
 import { CurrentAuth } from '../auth/auth.decorators';
+import { NoInput } from '../common/validation';
 import type { Authenticated } from '../auth/auth.service';
 import { clearedLoginCookie } from '../auth/login-cookie';
 import { type PublicUser, toPublicUser, UsersService } from '../users/users.service';
@@ -21,6 +22,7 @@ export class AccountController {
   }
 
   @Delete('me')
+  @NoInput('body', 'query')
   @HttpCode(204)
   async deleteAccount(
     @CurrentAuth() auth: Authenticated,

@@ -1,6 +1,7 @@
 import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
 import { Redis } from 'ioredis';
 import { Public } from '../auth/auth.decorators';
+import { NoInput } from '../common/validation';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS } from '../redis/redis.module';
 
@@ -22,6 +23,7 @@ export class HealthController {
   ) {}
 
   @Get()
+  @NoInput('query')
   async check(): Promise<HealthResponse> {
     const [database, redis] = await Promise.all([
       statusOf(() => this.prisma.$queryRaw`SELECT 1`),

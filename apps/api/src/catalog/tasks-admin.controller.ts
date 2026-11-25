@@ -3,6 +3,7 @@ import { Roles, RolesGuard } from '../common/roles.guard';
 import { CreateTaskDto, ListTasksQuery, UpdateTaskDto } from './tasks-admin.dto';
 import type { Page } from '../common/pagination';
 import { TasksAdminService, type AdminTaskView } from './tasks-admin.service';
+import { NoInput } from '../common/validation';
 
 /**
  * Admin task catalog. Contract: docs/api.md, "Catalog". Spec 002/R3, R6, R7.
@@ -30,6 +31,7 @@ export class TasksAdminController {
   }
 
   @Delete(':id')
+  @NoInput('body', 'query')
   @HttpCode(204)
   archive(@Param('id') id: string): Promise<void> {
     return this.tasks.archive(id);

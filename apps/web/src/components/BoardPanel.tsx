@@ -227,6 +227,24 @@ export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload, syncRe
   }, [nodes, edges, readOnlyProp, schedule]);
 
   useEffect(() => {
+    // A reload or close within the 0.5 s delay must not lose the last change (spec 004/R4, R7).
+    // flush sends nothing when the server already has this board.
+    const flushNow = () => {
+      clearTimeout(timer.current);
+      flushRef.current();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
     unmounted.current = false;
     return () => {
       unmounted.current = true;
@@ -244,7 +262,7 @@ export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload, syncRe
   const addNode = (type: string, label: string) => {
     setNodes((current) => [
       ...current.map((node) => ({ ...node, selected: false })),
-      { id: newElementId('n'), type, position: freePosition(current), data: newNodeData(type, label), selected: true },
+      { id: newElementId('n'), type, position: freePosition(current, edges), data: newNodeData(type, label), selected: true },
     ]);
     setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
   };
@@ -386,6 +404,8 @@ export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload, syncRe
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              // The app has no dark mode; without this React Flow turns the board black in a dark system theme.
+              forceColorMode="light"
               onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
               onEdgesChange={(changes) => setEdges((current) => changes.applyTo(current))}
               onConnect={onConnect}

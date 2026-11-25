@@ -2,7 +2,7 @@
 
 This file is the source of truth for HOW we build. WHAT we build is in [product.md](product.md). The API contracts are in [api.md](api.md).
 
-Status on 2026-11-25: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check, profile edit, account delete), the definitions of all 3 modes and their phases and the task seed for every mode, the first admin from `ADMIN_EMAIL` in the seed, the available task list with own status, a roles guard, the admin task catalog (`/api/tasks`), the admin user list and role changes (`/api/users`), session create (random or chosen task), list, details and delete (history delete of every status except `IN_PROGRESS`), the interview over WebSocket (session queue, interview plan with requirement release and covered topics, interviewer, live notes, `LlmClient`, event bus, live state in Redis), the boards of all 3 phases (`board:update`, live boards in Redis, save to PostgreSQL every 30 seconds and at a phase change, board translator with UI screens and their blocks, board change trigger), phase changes (`phase:proposed`, `phase:respond`, `phase:changed`, proposal by the phase timer or by `requestPhaseChange`, a 3 minute pause after a decline, boards of earlier phases in the context), the silence trigger, the session clock (warning, phase timer, end by deadline or by the user, timers rebuilt at start), voice (`SpeechToText` and `TextToSpeech` with ElevenLabs over plain `fetch`, push-to-talk, agent audio, speaker switch, no own turn while the user records), and the evaluation (one evaluator call in the background after the end, one retry, the score calculated by code, `GET /api/sessions/:id/evaluation`, the retry `POST /api/sessions/:id/evaluation`, evaluations restarted at start), progress statistics (`GET /api/progress`) and the `Cache` interface in Redis (`src/cache`), which caches progress, the modes and the task lists. `apps/web` has the login page, React Router routes, a home page with the profile dialog, the active session banner and the tabs "Zadania" (task list, filters, task dialog), "Szybki start", "Historia" (status filter, pages, live refresh while a session is evaluated, "Ponów" for a failed evaluation) and "Postępy" (tiles and the criteria chart in plain SVG), both forms with the conversation language and the live notes switch, the admin panel with the task catalog and the users section (`/admin`, only for admins), and the session screen with the brief, the phase stepper, the React Flow board with the palettes of all 3 phases and blocks inside UI screens, the phase proposal card (state 2.3), the conversation, the "Nowe wymagania" list, the "Notatki na żywo" panel, the talk button "Mów", agent audio playback, the speaker switch, the clocks, the warning, the reconnect banner, the end dialog and the end states: evaluating, result, failed (with "Oceń ponownie") and abandoned (below 768 px the board is read-only with a note and the conversation comes first), and the session details page (`/sessions/:id/details`: conversation, read-only boards, requirements, live notes, delete with confirmation). Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
+Status on 2026-11-25: CI/CD works. `apps/api` has the health check, accounts (register, log in, log out, login sessions in Redis, a global login guard, the Socket.IO login check, profile edit, account delete), the definitions of all 3 modes and their phases and the task seed for every mode, the first admin from `ADMIN_EMAIL` in the seed, the available task list with own status, a roles guard, the admin task catalog (`/api/tasks`), the admin user list and role changes (`/api/users`), session create (random or chosen task), list, details and delete (history delete of every status except `IN_PROGRESS`), the interview over WebSocket (session queue, interview plan with requirement release and covered topics, interviewer, live notes, `LlmClient`, event bus, live state in Redis), the boards of all 3 phases (`board:update`, live boards in Redis, save to PostgreSQL 30 seconds after the first unsaved change and at a phase change, board translator with UI screens and their blocks, board change trigger), phase changes (`phase:proposed`, `phase:respond`, `phase:changed`, proposal by the phase timer or by `requestPhaseChange`, a 3 minute pause after a decline, boards of earlier phases in the context), the silence trigger, the session clock (warning, phase timer, end by deadline or by the user, timers rebuilt at start), voice (`SpeechToText` and `TextToSpeech` with ElevenLabs over plain `fetch`, push-to-talk, agent audio, speaker switch, no own turn while the user records), and the evaluation (one evaluator call in the background after the end, one retry, the score calculated by code, `GET /api/sessions/:id/evaluation`, the retry `POST /api/sessions/:id/evaluation`, evaluations restarted at start), progress statistics (`GET /api/progress`) and the `Cache` interface in Redis (`src/cache`), which caches progress, the modes and the task lists. `apps/web` has the login page, React Router routes, a home page with the profile dialog, the active session banner and the tabs "Zadania" (task list, filters, task dialog), "Szybki start", "Historia" (status filter, pages, live refresh while a session is evaluated, "Ponów" for a failed evaluation) and "Postępy" (tiles and the criteria chart in plain SVG), both forms with the conversation language and the live notes switch, the admin panel with the task catalog and the users section (`/admin`, only for admins), and the session screen with the brief, the phase stepper, the React Flow board with the palettes of all 3 phases and blocks inside UI screens, the phase proposal card (state 2.3), the conversation, the "Nowe wymagania" list, the "Notatki na żywo" panel, the talk button "Mów", agent audio playback, the speaker switch, the clocks, the warning, the reconnect banner, the end dialog and the end states: evaluating, result, failed (with "Oceń ponownie") and abandoned (below 768 px the board is read-only with a note and the conversation comes first), and the session details page (`/sessions/:id/details`: conversation, read-only boards, requirements, live notes, delete with confirmation). Sections marked "plan" describe the target. Update this file when the code starts to differ from it.
 
 ## Stack (fixed)
 
@@ -49,18 +49,19 @@ docs/         product, architecture, API, specs, plans
 | Module | Layer | Responsibility |
 |---|---|---|
 | REST controllers | Entry | Resources: auth, profile, tasks, sessions, results, progress. Return HTTP codes. |
-| Realtime gateway | Entry | One Socket.IO connection per live session. Converts voice to text and agent text to voice through the voice client. |
+| Realtime gateway | Entry | One Socket.IO connection per live session. Converts voice to text and agent text to voice through the voice client. Writes user messages and boards through Sessions and publishes `message:new` and `session:status` (`IN_PROGRESS`) itself. |
 | Guards and pipes | Entry | Authentication, ownership and role checks, input validation, one error format. Used by REST and WebSocket. |
 | Auth and users | Domain | Register, login, logout, profile, account delete, roles. |
-| Account | Domain | `/api/users/me`: profile edit, and account delete across Auth and users, Sessions and Harness. Its own module because Auth imports Users. |
+| Account | Domain | `/api/users/me`: profile edit, and account delete across Auth and users, Sessions, Harness, the session clock and Cache. Its own module because Auth imports Users. |
 | Catalog | Domain | Mode and phase definitions from code. Tasks from the database. Random task choice. |
 | Sessions | Domain | Session creation, status, ownership, history, delete. Reads and writes everything a session produces, including live state. |
 | Harness | Domain | Runs the live interview. See "Agent harness". |
 | Evaluation | Domain | Final score in the background, retry after failure. |
 | Progress | Domain | User statistics calculated from results. Read only. |
-| Event bus | Domain | Internal events from harness and evaluation to the gateway. |
+| Event bus | Domain | Internal events from the harness, the session clock, evaluation and the gateway itself to the browser connections. |
+| Cache | Domain | The `Cache` interface in Redis (`src/cache`). Global module. Reads and deletes cache entries and entry groups. See "Redis". |
 | Prisma | Integration | The only access to PostgreSQL. One connection pool. |
-| Redis client | Integration | Login sessions, cache, live session state. |
+| Redis client | Integration | Login sessions, login rate limit, cache, live session state. |
 | LLM client | Integration | The only code that knows OpenAI. |
 | Voice client | Integration | The only code that knows ElevenLabs. |
 
@@ -69,11 +70,12 @@ docs/         product, architecture, API, specs, plans
 | From | To | Why |
 |---|---|---|
 | REST controllers | Auth and users, Catalog, Sessions, Evaluation, Progress | Resource handling |
-| Realtime gateway | Sessions | Check that the session belongs to the user |
+| Realtime gateway | Sessions | Check that the session belongs to the user; write user messages and boards; read the state |
+| Realtime gateway | Event bus | Publish `message:new` of a user message and `session:status` `IN_PROGRESS` after the start; send every event of the bus to the browser |
 | Realtime gateway | Voice client | Recording to text, agent answer to audio |
 | Realtime gateway | Harness | Every event goes to the session queue |
 | Sessions | Catalog | Random task and phase list when a session is created |
-| Account | Auth and users, Sessions, Harness | Account delete: rows, login sessions, live state, running turns |
+| Account | Auth and users, Sessions, Harness, Cache | Account delete: rows, login sessions, live state, running turns, cache entries |
 | Harness | Catalog, Sessions, LLM client | Phase definition, state read and write, agent turn |
 | Harness | Evaluation | Start the evaluation after the session ends |
 | Evaluation | Sessions, Catalog, LLM client | Session data, criteria, evaluation call |
@@ -128,9 +130,9 @@ Principle: code controls the interview flow, the AI only talks. Evaluation is a 
 | `EVALUATING` | The session ended, the evaluation runs in the background. |
 | `COMPLETED` | The result is ready. |
 | `EVALUATION_FAILED` | The evaluation failed. The user can retry. |
-| `ABANDONED` | The time passed and the session was empty. No evaluation. |
+| `ABANDONED` | The session ended empty (no user message and no board element), by time or by End. No evaluation. |
 
-Transitions: `CREATED` to `IN_PROGRESS` to `EVALUATING` to `COMPLETED`. `EVALUATING` to `EVALUATION_FAILED`, and back to `EVALUATING` on retry. `IN_PROGRESS` to `ABANDONED`.
+Transitions: `CREATED` to `IN_PROGRESS` to `EVALUATING` to `COMPLETED`. `EVALUATING` to `EVALUATION_FAILED`, and back to `EVALUATING` on retry. `IN_PROGRESS` to `ABANDONED`, when the time passes or the user clicks End on an empty session.
 
 ## Data model (plan)
 
@@ -142,7 +144,7 @@ Transitions: `CREATED` to `IN_PROGRESS` to `EVALUATING` to `COMPLETED`. `EVALUAT
 | `SessionPhase` | One phase of a session: order, status, board, end time. | Belongs to `Session`. |
 | `Message` | Text from the user or the agent. | Belongs to `SessionPhase`. |
 | `Observation` | Live note linked to a criterion. | Belongs to `SessionPhase`. |
-| `Requirement` | Requirement from the task or released during the session. | Belongs to `SessionPhase`. |
+| `Requirement` | Planned requirement picked for the session, released during the session. | Belongs to `Session`. Gets its `SessionPhase` (the phase in which it was released) and `releasedAt` when released. |
 | `Evaluation` | Session result: overall score, strengths, things to improve. | One per `Session`. |
 | `CriterionScore` | Score of one criterion with justification. | Belongs to `Evaluation`. |
 
@@ -156,7 +158,7 @@ Redis has 4 roles:
 - Login sessions. They live only in Redis. A login session expires after 7 days without a request; each authenticated request extends it to 7 days again. A set per user (`user-login-sessions:<userId>`) lists the ids of their login sessions, so account delete can end all of them. A login adds its id and drops ids that already expired; each authenticated request adds its id again.
 - Login rate limit: one sorted set of attempt times per client IP (`login-attempts:<ip>`), kept for 60 seconds. A Lua script checks and records an attempt in one step.
 - Cache: mode list, task lists and progress statistics. An entry is deleted when its data changes. Every entry also expires after 10 minutes. Keys start with `cache:`. Names are in `apps/api/src/cache/cache-keys.ts`; `userCacheKeys(userId)` lists every per-user key, and the account delete removes them. A delete also counts up `<key>:version` (kept 10 minutes); a read stores its value only when that version did not change while it read PostgreSQL, so a read that overlaps a change never stores old data. A change that touches many entries (for example a task change, which changes the task lists of all users) deletes a group in one step: it counts up `<group>:version`, which never expires. Each entry of a group stores the group version it was read under. An entry with an older group version counts as missing and expires within 10 minutes, so a group delete needs no SCAN or KEYS. The API start also deletes the task list and progress groups, because the seed runs before it. Entries: progress (`cache:progress:<userId>`), modes (`cache:modes:<definitionVersion>`), the available tasks of a user (`cache:available-tasks:<userId>`) and the admin task list per query (`cache:admin-tasks:<query>`). Groups: `cache:progress`, `cache:available-tasks`, `cache:admin-tasks`.
-- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing. `live-session:<id>` holds the current phase and the deadlines. `live-board:<id>` is a hash with one field per phase id: `{ version, board }`. A Lua script accepts a board only with the next version. The board has its own key, so board writes and the rest of the live state never overwrite each other. The speaker switch has its own key (`live-session:<id>:voice-output`, absent means on); if Redis loses it, the voice is on again. A waiting phase proposal has its own key (`live-session:<id>:phase-proposal`, the id of the proposed phase); an answer takes it with GETDEL, so only one answer can use it. The time of the earliest next proposal after a decline is `live-session:<id>:next-proposal-at`. The expected topics covered so far are a separate set (`live-session-topics:<id>`). They are only a hint: if Redis loses them, the plan starts again from no covered topics. The session end removes `live-session:<id>`, `live-session:<id>:voice-output`, `live-session:<id>:phase-proposal`, `live-session:<id>:next-proposal-at`, `live-board:<id>` and `live-session-topics:<id>`. Account delete removes the same keys and cancels the pending board save, the pending own turn and the last board the harness saw.
+- Live session state: board, current phase and deadlines stored as timestamps. An API restart loses nothing. `live-session:<id>` holds the current phase and the deadlines. `live-board:<id>` is a hash with one field per phase id: `{ version, board }`. A Lua script accepts a board only with the next version. The board has its own key, so board writes and the rest of the live state never overwrite each other. The speaker switch has its own key (`live-session:<id>:voice-output`, absent means on); if Redis loses it, the voice is on again. A waiting phase proposal has its own key (`live-session:<id>:phase-proposal`, the id of the proposed phase); an answer takes it with GETDEL, so only one answer can use it. The time of the earliest next proposal after a decline is `live-session:<id>:next-proposal-at`. The expected topics covered so far are a separate set (`live-session-topics:<id>`). They are only a hint: if Redis loses them, the plan starts again from no covered topics. The session end removes `live-session:<id>`, `live-session:<id>:voice-output`, `live-session:<id>:phase-proposal`, `live-session:<id>:next-proposal-at`, `live-board:<id>` and `live-session-topics:<id>`. Account delete removes the same keys and cancels the pending board save, the pending own turn and the last board the harness saw. Every live key also expires 2 days after its last write, so a key that a crash left behind does not stay.
 
 Redis and PostgreSQL never talk to each other directly. The API server moves data between them in 4 situations:
 
@@ -164,7 +166,7 @@ Redis and PostgreSQL never talk to each other directly. The API server moves dat
 |---|---|---|
 | Cache read | PostgreSQL to Redis | The data is not in Redis. The API reads PostgreSQL and stores a copy in Redis. |
 | Cache invalidation | Write to PostgreSQL, then delete in Redis | An admin changes a task, a new result appears, or the user creates or deletes a session or deletes the account. |
-| Board save | Redis to PostgreSQL | Every 30 seconds, on phase change and at session end. |
+| Board save | Redis to PostgreSQL | 30 seconds after the first unsaved change, on phase change and at session end. |
 | Session resume | PostgreSQL to Redis | The live state is missing in Redis, for example after a restart. |
 
 ## Live session data flow (plan)
@@ -173,7 +175,7 @@ Redis and PostgreSQL never talk to each other directly. The API server moves dat
 2. The gateway converts recordings to text with ElevenLabs. From here on, a recording is handled like a text message.
 3. The event goes to the session queue. The harness decides if the agent takes a turn.
 4. The harness builds the context and calls OpenAI once.
-5. The harness saves the answer through Sessions and publishes events on the event bus.
+5. The harness saves the answer through Sessions and publishes events on the event bus. The gateway writes a user message through Sessions and publishes its `message:new` itself, before the harness takes the event; it also publishes `session:status` `IN_PROGRESS` after `session:start`.
 6. The gateway sends the events to the browser. If voice is on, it first converts the agent text to audio with ElevenLabs.
 7. Messages and live notes go to PostgreSQL immediately. The board goes to PostgreSQL as described in "Redis".
 8. After the session, the evaluation runs in the background and saves the result in PostgreSQL.
@@ -262,7 +264,7 @@ The core runs one API instance. These interfaces allow a later change without to
 
 The author decides these. Do not assume an answer. Record the decision in this file.
 
-- OpenAI and ElevenLabs models. Ticket T02 in the execution plan. Deferred by the author on 2026-11-24: code reads model names and keys from environment variables, and tests use fakes.
+- None at the moment.
 
 ## Decision log
 
@@ -276,3 +278,4 @@ The author decides these. Do not assume an answer. Record the decision in this f
 | 2026-11-24 | `web` uses React Router for URL routes. |
 | 2026-11-24 | No deployment target in iterations 1 and 2. Everything runs locally with `docker compose up`. T23 (deploy step) waits until the author chooses a target. |
 | 2026-11-24 | The choice of AI models (T02) is deferred. The trial with real AI (T24) waits for it and no longer blocks T25. |
+| 2026-11-25 | AI models (T02): interviewer `gpt-6-luna`, evaluator `gpt-6.2-sol` (OpenAI); speech to text `scribe_v3`, text to speech `eleven_flash_v2_5` (ElevenLabs), with one Polish and one English voice. The names and voice ids live only in the local `.env`. The voice ids are not recorded here. |

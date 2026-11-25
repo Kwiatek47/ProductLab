@@ -47,4 +47,11 @@ describe('LiveNotesPanel', () => {
 
     expect(screen.getByText('Agent nie dodał jeszcze notatek.')).toBeInTheDocument();
   });
+
+  it('says that an ended session has no notes', () => {
+    render(<LiveNotesPanel observations={[]} ended />);
+
+    expect(screen.getByText('Brak notatek w tej sesji.')).toBeInTheDocument();
+    expect(screen.queryByText('Agent nie dodał jeszcze notatek.')).not.toBeInTheDocument();
+  });
 });

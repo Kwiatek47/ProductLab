@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { LlmRequest } from './llm.client';
 import { OpenAiLlmClient } from './openai-llm.client';
 
@@ -70,5 +71,40 @@ describe('OpenAiLlmClient (fetch is stubbed, no real API call)', () => {
     const client = new OpenAiLlmClient({ apiKey: 'test-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
 
     await expect(client.complete(request)).rejects.toThrow('no content');
+  });
+
+  it('logs the model, the time and the token usage of each call, without the key (T24 cost check)', async () => {
+    stubFetch(200, {
+      choices: [{ message: { content: '{}' } }],
+      usage: { prompt_tokens: 1200, completion_tokens: 80, prompt_tokens_details: { cached_tokens: 1024 } },
+    });
+    const log = jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const client = new OpenAiLlmClient({ apiKey: 'secret-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
+
+    await client.complete(request);
+
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0]?.[0]);
+    expect(line).toMatch(/^llm_call purpose=interviewer model=test-model ms=\d+ prompt_tokens=1200 cached_tokens=1024 completion_tokens=80$/);
+    expect(line).not.toContain('secret-key');
+    log.mockRestore();
+  });
+
+  it('names the OpenAI error code on an HTTP error, so a wrong model name is easy to find', async () => {
+    stubFetch(404, { error: { code: 'model_not_found', message: 'The model does not exist' } });
+    const client = new OpenAiLlmClient({ apiKey: 'secret-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
+
+    const error = (await client.complete(request).catch((reason: unknown) => reason)) as Error;
+
+    expect(error.message).toBe('OpenAI answered HTTP 404 (model_not_found)');
+  });
+
+  it('does not copy the OpenAI error message, because it can show a part of the key', async () => {
+    stubFetch(401, { error: { code: 'invalid_api_key', message: 'Incorrect API key provided: secr****-key' } });
+    const client = new OpenAiLlmClient({ apiKey: 'secret-key', interviewerModel: 'test-model', evaluatorModel: 'eval-model' });
+
+    const error = (await client.complete(request).catch((reason: unknown) => reason)) as Error;
+
+    expect(error.message).toBe('OpenAI answered HTTP 401 (invalid_api_key)');
   });
 });

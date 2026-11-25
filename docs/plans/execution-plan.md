@@ -50,8 +50,14 @@ graph LR
     T21["T21 Cache for modes and task lists"]
     T22["T22 Mobile layouts"]
   end
-  subgraph W6["Wave 6 · System verification"]
+  subgraph W6["Wave 6"]
     T25[["T25 Final system verification · I3"]]
+  end
+  subgraph W7["Wave 7 · System verification"]
+    T26["T26 Board - keep the last change on reload, place new elements apart"]
+    T27["T27 Session screens - ended notes text, phone scroll, logout errors, end state header"]
+    T28["T28 API contract gaps and outdated architecture text"]
+    T29["T29 Missing tests and the harness coverage threshold"]
   end
   T01 --> T04
   T04 --> T05
@@ -101,10 +107,9 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22 done
-  class T02,T23 hitl
-  class T24 blocked
-  class T25 ready
+  class T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T26,T27,T28,T29 done
+  class T23 hitl
+  class T24,T25 review
 ```
 <!-- dag:mermaid:end -->
 
@@ -119,6 +124,7 @@ graph LR
 | 4 | T13, T18, T24 | History and progress need results. The AI trial needs all phases and the evaluator. |
 | 5 | T16, T21, T22 | Retry, cache and mobile layouts need the screens and data they extend. |
 | 6 System verification | T25 | `/spec-review` and `/retro` on the integrated system. |
+| 7 Gaps from T25 | T26, T27, T28, T29 | Gaps found by the spec review and the I1 findings on 2026-11-25. No new behaviour. |
 
 Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs report` shows it `Ready`, even if other tickets of its wave are still running.
 
@@ -135,6 +141,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | W4-A, W4-B | T13, T18; T24 | T13 and T18 add different home tabs. |
 | W5-A | T16, T21, T22 | |
 | W6-A | T25 | |
+| W7-A | T26, T27, T28, T29 | T26 board files, T27 session and details screens, T28 gateway, controllers and docs, T29 test files and jest config. No shared files. |
 
 ## File hotspots
 
@@ -147,7 +154,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 
 - **HITL (4)**: T02 choose AI models and set keys; T03 choose deployment target (done: no target for now); T23 deploy step (deferred until a target exists); T24 trial of 10 sessions with real AI (deferred with T02, does not block T25).
 - **Human gates that are not tickets**: the author approves each spec (status `approved`) before its tickets become `Ready`; the author says yes to merging into `main` at the start of each `/implement-spec` run, and to every push.
-- **AFK (21)**: all other tickets.
+- **AFK (25)**: all other tickets.
 
 ## Integration points
 
@@ -166,6 +173,16 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 - Bug for T22: on a 360 px screen, the read-only board on the result page and on the details page has height 0 and shows nothing.
 - Small findings for T25: a board change less than 0.5 seconds before a page reload is lost; new elements are placed so close that edge labels are hidden under them; the details page of an ended session says "Agent nie dodał jeszcze notatek."; requests still running after a fast logout return 401.
 
+### I2 result
+
+Checked on 2026-11-25 with real AI (`gpt-6-luna`, `gpt-6.2-sol`, ElevenLabs `scribe_v3` and `eleven_flash_v2_5`) in `docker compose up --build`: 10 sessions over all 3 modes and levels, 3 in English, 3 with voice. Details in the T24 handoff, transcripts in [trials/2026-11-25-T24-transcripts.md](trials/2026-11-25-T24-transcripts.md). Result: works end to end after 3 fixes; 2 measured values wait for the author.
+
+- Works: real questions, live notes in every session, 1 released requirement per session, 13 real evaluations (0 failures), English sessions stay English, 1 schema break in 177 calls fixed by the retry (0 fallbacks).
+- Fixed: the agent never proposed the next phase when the candidate asked (now 6 of 6); silence turns repeated the last question; the agent voice stayed off after "Zaczynamy" until a reload.
+- Voice: 14 of 14 tries under 8 s (`006/A8` passes). "Mów" locks while the agent thinks and speaks (`006/A7`, without a real microphone).
+- NFR2 not met: p95 of the first text reply is 5.8 s (p50 3.2 s). The author decides.
+- NFR17: OpenAI costs 0.01 to 0.04 USD per session. With voice on every message, 25 minutes of Product Decomposition costs 0.13 to 0.15 USD. The author decides.
+
 ## Longest chain and key tickets
 
 - Longest chain (8 tickets): T01, T04, T05, T06, T12, T13, T16, T25. There are no reliable time estimates yet, so this is the longest chain by count, not a timed critical path.
@@ -178,7 +195,7 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 | Ticket | Title | User stories | Type | Blocked by | Blocks | Wave | Group | Status |
 |---|---|---|---|---|---|---|---|---|
 | [T01](tickets/T01-scaffold.md) | Scaffold, Docker and CI | - | AFK | - | T04, T23 | 0 | W0-A | Done |
-| [T02](tickets/T02-ai-models.md) | Choose AI models and set API keys | - | HITL | - | T24 | 0 | W0-B | HITL |
+| [T02](tickets/T02-ai-models.md) | Choose AI models and set API keys | - | HITL | - | T24 | 0 | W0-B | Done |
 | [T03](tickets/T03-deploy-target.md) | Choose deployment target | - | HITL | - | T23 | 0 | W0-B | Done |
 | [T04](tickets/T04-auth.md) | Account - register, log in, log out | 001/US1, 001/US2, 001/US3 | AFK | T01 | T05, T11 | 1 | W1-A | Done |
 | [T05](tickets/T05-tracer-interview.md) | Tracer bullet - first interview turn (System Design, text) | 002/US1, 002/US5, 003/US2, 003/US4, 003/US5, 005/US1, 005/US2 | AFK | T04 | T06, T07, T08, T09, T10, T15, T19 | 1 | W1-B | Done |
@@ -200,6 +217,10 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 | [T21](tickets/T21-cache.md) | Cache for modes and task lists | 002/US1, 002/US2 | AFK | T09, T10, T18 | T25 | 5 | W5-A | Done |
 | [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Done |
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
-| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | Blocked |
-| [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Ready |
+| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | In Review |
+| [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | In Review |
+| [T26](tickets/T26-board-fixes.md) | Board - keep the last change on reload, place new elements apart | 004/US1, 004/US2 | AFK | - | - | 7 | W7-A | Done |
+| [T27](tickets/T27-session-screen-fixes.md) | Session screens - ended notes text, phone scroll, logout errors, end state header | 005/US4, 008/US2 | AFK | - | - | 7 | W7-A | Done |
+| [T28](tickets/T28-contract-gaps.md) | API contract gaps and outdated architecture text | - | AFK | - | - | 7 | W7-A | Done |
+| [T29](tickets/T29-test-gaps.md) | Missing tests and the harness coverage threshold | - | AFK | - | - | 7 | W7-A | Done |
 <!-- dag:table:end -->

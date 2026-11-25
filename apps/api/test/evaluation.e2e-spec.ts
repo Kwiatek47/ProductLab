@@ -244,6 +244,69 @@ describe('Evaluation (real PostgreSQL, fake LLM)', () => {
     });
   });
 
+  describe('a Product Decomposition session that ran 3 phases (007/R2)', () => {
+    const boards = {
+      product_sense: {
+        nodes: [{ id: 'p1', type: 'user', position: { x: 0, y: 0 }, data: { text: 'Kierowca dostawczaka' } }],
+        edges: [],
+      },
+      ui: {
+        nodes: [
+          {
+            id: 'u1',
+            type: 'screen',
+            position: { x: 0, y: 0 },
+            data: { title: 'Mapa tras', blocks: [{ kind: 'button', text: 'Start trasy' }] },
+          },
+        ],
+        edges: [],
+      },
+      system_design: BOARD,
+    };
+
+    it('sends the criteria of all 3 phases (8 criteria) and the boards of all phases, and stores 8 scores', async () => {
+      const user = await registerUser(app);
+      const created = await request(app.getHttpServer())
+        .post('/api/sessions')
+        .set('Cookie', user.cookie)
+        .send({ mode: 'PRODUCT_DECOMPOSITION', level: 'MID', language: 'EN' })
+        .expect(201);
+      const sessionId = (created.body as { id: string }).id;
+      const startedAt = new Date(clock.now() - 40 * 60_000);
+      const endedAt = new Date(clock.now());
+      for (const phase of await prisma.sessionPhase.findMany({ where: { sessionId } })) {
+        await prisma.sessionPhase.update({
+          where: { id: phase.id },
+          data: { status: 'DONE', startedAt, endedAt, board: boards[phase.phaseKey as keyof typeof boards], boardVersion: 1 },
+        });
+      }
+      await prisma.session.update({ where: { id: sessionId }, data: { status: 'EVALUATING', startedAt, endedAt } });
+      const before = llm.requests.length;
+
+      await evaluations.evaluate(sessionId);
+
+      expect(llm.requests.length - before).toBe(1);
+      const sent = llm.requests.at(-1)!;
+      expect(criterionKeysOf(sent)).toEqual([
+        'user_understanding',
+        'problem_definition',
+        'success_metrics',
+        'flow_completeness',
+        'interface_simplicity',
+        'components_responsibilities',
+        'scaling',
+        'requirement_reaction',
+      ]);
+      const context = sent.messages.map((message) => message.content).join('\n');
+      expect(context).toContain('- user: "Kierowca dostawczaka"');
+      expect(context).toContain('- "Mapa tras": button "Start trasy"');
+      expect(context).toContain('"Serwis skrótów" -> "Postgres" (zapisuje)');
+      expect(context).toContain('- flow_completeness: Kompletność przepływu');
+      expect(await statusOf(sessionId)).toBe('COMPLETED');
+      expect(await prisma.criterionScore.count({ where: { evaluation: { sessionId } } })).toBe(8);
+    });
+  });
+
   describe('invalid answers (007/A4, R3, R6)', () => {
     it('retries one invalid answer and then stores the valid one', async () => {
       const { sessionId } = await endedSession();

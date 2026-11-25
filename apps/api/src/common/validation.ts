@@ -1,4 +1,14 @@
-import { BadRequestException, ValidationError, ValidationPipe } from '@nestjs/common';
+import {
+  applyDecorators,
+  BadRequestException,
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  Type,
+  UseGuards,
+  ValidationError,
+  ValidationPipe,
+} from '@nestjs/common';
 import { FieldError } from './http-exception.filter';
 
 /**
@@ -28,4 +38,32 @@ export function toFieldErrors(errors: ValidationError[], parent = ''): FieldErro
     const own = message ? [{ field, message }] : [];
     return [...own, ...toFieldErrors(error.children ?? [], field)];
   });
+}
+
+/**
+ * For an endpoint that takes no body or no query. Every field sent there is
+ * rejected with 400, one `details` entry per field, as an unknown DTO field.
+ */
+export function NoInput(...parts: ('body' | 'query')[]): MethodDecorator & ClassDecorator {
+  return applyDecorators(UseGuards(...parts.map(noInputGuard)));
+}
+
+function noInputGuard(part: 'body' | 'query'): Type<CanActivate> {
+  @Injectable()
+  class NoInputGuard implements CanActivate {
+    canActivate(context: ExecutionContext): boolean {
+      const value: unknown = context.switchToHttp().getRequest<Partial<Record<'body' | 'query', unknown>>>()[part];
+      if (value === undefined || value === null) return true;
+      if (typeof value !== 'object' || Array.isArray(value)) {
+        throw new BadRequestException({ message: 'Validation failed', details: [{ field: part, message: 'must be empty' }] });
+      }
+      const fields = Object.keys(value);
+      if (fields.length === 0) return true;
+      throw new BadRequestException({
+        message: 'Validation failed',
+        details: fields.map((field) => ({ field, message: 'is not allowed' })),
+      });
+    }
+  }
+  return NoInputGuard;
 }

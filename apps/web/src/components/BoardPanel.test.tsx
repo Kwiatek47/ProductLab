@@ -73,6 +73,13 @@ describe('BoardPanel', () => {
     ]);
   });
 
+  it('keeps the board light when the system uses dark mode, like the rest of the app (T25)', () => {
+    renderBoard();
+
+    // React Flow follows prefers-color-scheme unless the light mode is forced: the board was black in dark mode.
+    expect(document.querySelector('.react-flow')).toHaveClass('light');
+  });
+
   it('adds a node from the palette and sends the board 0.5 s after the change, with the next version', async () => {
     renderBoard(emptyBoard, 3);
 
@@ -107,7 +114,7 @@ describe('BoardPanel', () => {
       [1, ['client', 'db']],
       [2, ['client', 'db', 'queue']],
     ]);
-    expect(sent[1]?.nodes.map((node) => node.position.x)).toEqual([40, 240, 440]);
+    expect(sent[1]?.nodes.map((node) => node.position.x)).toEqual([40, 280, 520]);
   });
 
   it('syncRef sends the unsent changes at once and resolves after the acknowledgement, also after a send in flight', async () => {
@@ -347,6 +354,64 @@ describe('BoardPanel', () => {
 
     expect(sent[0]?.nodes.map((node) => node.id)).toEqual(['n1']);
     expect(sent[0]?.edges).toEqual([]);
+  });
+});
+
+describe('BoardPanel before the page closes (spec 004/R4, R7)', () => {
+  it('B1: sends the pending change at once on pagehide, before the 0.5 s delay', async () => {
+    renderBoard(emptyBoard, 2);
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Serwis' }));
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      await Promise.resolve();
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.version).toBe(3);
+    expect(sent[0]?.nodes.map((node) => node.type)).toEqual(['service']);
+    await passSyncDelay();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('B1: sends the pending change at once when the page becomes hidden', async () => {
+    renderBoard();
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Klient' }));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+
+    visibility.mockRestore();
+    expect(sent.map((update) => update.nodes.map((node) => node.type))).toEqual([['client']]);
+  });
+
+  it('B2: sends nothing on pagehide when no change is pending', async () => {
+    renderBoard(twoNodes, 1);
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Klient' }));
+    await passSyncDelay();
+    expect(sent).toHaveLength(1);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+
+    expect(sent).toHaveLength(1);
+  });
+
+  it('B2: sends nothing on pagehide for an untouched board', async () => {
+    renderBoard(twoNodes, 1);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      await Promise.resolve();
+    });
+
+    expect(sent).toEqual([]);
   });
 });
 

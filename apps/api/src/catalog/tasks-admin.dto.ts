@@ -98,7 +98,7 @@ export class ListTasksQuery {
   search?: string;
 
   @Optional()
-  @Matches(/^[1-9]\d{0,5}$/, { message: 'must be a whole number from 1' })
+  @Matches(/^([1-9]\d{0,3}|10000)$/, { message: 'must be a whole number from 1 to 10000' })
   page?: string;
 
   @Optional()

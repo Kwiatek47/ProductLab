@@ -27,6 +27,29 @@ describe('interviewHint', () => {
     expect(hint).toContain('11 minutes left in the session');
   });
 
+  it('tells the interviewer to request the next phase when the candidate says they are done (T24)', () => {
+    const hint = interviewHint({ ...base, trigger: 'user-message', now: start, nextPhase: 'Projekt interfejsu' });
+
+    expect(hint).toContain('If the candidate says they are done with this phase or asks to move on');
+    expect(hint).toContain('set "requestPhaseChange" to true');
+    expect(hint).toContain('Projekt interfejsu');
+    expect(hint).toContain('button on the screen');
+  });
+
+  it('in a phase without a next phase, tells the interviewer to point to the end button instead (T24)', () => {
+    const hint = interviewHint({ ...base, trigger: 'user-message', now: start });
+
+    expect(hint).not.toContain('requestPhaseChange');
+    expect(hint).toContain('If the candidate says they are done');
+    expect(hint).toContain('"Zakończ"');
+  });
+
+  it('on silence, asks for a new, narrower question and forbids repeating the last one (T24)', () => {
+    const hint = interviewHint({ ...base, trigger: 'silence', now: start + minute });
+
+    expect(hint).toContain('Do not repeat your last question');
+  });
+
   it('says that the phase time is up when it has passed', () => {
     const hint = interviewHint({ ...base, trigger: 'user-message', now: start + 16 * minute });
 
