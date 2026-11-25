@@ -826,6 +826,22 @@ describe('HarnessService', () => {
       expect(proposedPhases()).toEqual([{ nextPhase }]);
     });
 
+    it('tries the proposal again when the turn that should propose fails', async () => {
+      await inFirstPhase();
+      harness.trackPhase('s1', phaseEndsAt);
+      const save = sessions.saveAgentMessage.bind(sessions);
+      sessions.saveAgentMessage = () => Promise.reject(new Error('database down'));
+
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+      expect(proposedPhases()).toEqual([]);
+      sessions.saveAgentMessage = save;
+      clock.advance(OWN_TURN_SPACING_MS);
+      await clock.settle();
+
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
     it('waits with the phase timer turn while the user records', async () => {
       await inFirstPhase();
       harness.trackPhase('s1', phaseEndsAt);

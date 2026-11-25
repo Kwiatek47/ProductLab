@@ -108,6 +108,45 @@ describe('BoardPanel', () => {
     expect(sent[1]?.nodes.map((node) => node.position.x)).toEqual([40, 240, 440]);
   });
 
+  it('syncRef sends the unsent changes at once and resolves after the acknowledgement, also after a send in flight', async () => {
+    const syncRef: { current?: () => Promise<void> } = {};
+    let acknowledge: () => void = () => {};
+    send = vi.fn((update: BoardUpdate) => {
+      sent.push(update);
+      if (sent.length > 1) return Promise.resolve({ phaseId: update.phaseId, version: update.version });
+      return new Promise((resolve) => {
+        acknowledge = () => resolve({ phaseId: update.phaseId, version: update.version });
+      });
+    });
+    render(
+      <BoardPanel
+        phase={{ id: 'phase-1', key: 'system_design', name: 'Projekt systemu', board: emptyBoard, boardVersion: 0 }}
+        readOnly={false}
+        send={send}
+        reload={reload}
+        syncRef={syncRef}
+      />,
+    );
+
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Klient' }));
+    await passSyncDelay();
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Serwis' }));
+    let synced = false;
+    await act(async () => {
+      const sync = syncRef.current?.().then(() => {
+        synced = true;
+      });
+      acknowledge();
+      await sync;
+    });
+
+    expect(synced).toBe(true);
+    expect(sent.map((update) => [update.version, update.nodes.map((node) => node.type)])).toEqual([
+      [1, ['client']],
+      [2, ['client', 'service']],
+    ]);
+  });
+
   it('shows the selected node with "Edytuj" and "Usuń", and edits its text', async () => {
     renderBoard(twoNodes, 1);
     fireEvent.click(screen.getByText('API'));

@@ -350,14 +350,18 @@ describe('Board over WebSocket (spec 004, real PostgreSQL and Redis)', () => {
     await send(socket, 'board:update', { phaseId, version: 1, ...board });
     clock.advance(10_000);
     await clock.settle();
-    const callsBefore = llm.requests.length;
+    // Sessions of earlier tests may take silence turns meanwhile: count only the turns of this session.
+    let turns = 0;
+    socket.on('agent:thinking', (payload: { active: boolean }) => {
+      if (payload.active) turns += 1;
+    });
     const moved: Board = { ...board, nodes: board.nodes.map((item) => ({ ...item, position: { x: 5, y: 5 } })) };
 
     await send(socket, 'board:update', { phaseId, version: 2, ...moved });
     clock.advance(30_000);
     await clock.settle();
 
-    expect(llm.requests.length).toBe(callsBefore);
+    expect(turns).toBe(0);
   });
 
   it('A7: full agent turns leave the board version unchanged', async () => {

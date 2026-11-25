@@ -143,6 +143,8 @@ export class HarnessService {
   }
 
   private async takeTurn(sessionId: string, event: HarnessEvent, signal: AbortSignal): Promise<void> {
+    // True while a due proposal is not stored yet: a failed turn sets the phase timer again.
+    let proposalDue = false;
     try {
       const turn = await this.sessions.loadTurn(sessionId);
       if (!turn || turn.status !== 'IN_PROGRESS' || signal.aborted) return;
@@ -160,6 +162,7 @@ export class HarnessService {
       const previous = this.seenBoard(sessionId, turn.phase.id);
       // Code decides the proposal (spec 005/R13): any turn after the phase time proposes the next phase.
       const proposal = phaseProposal(turn, now);
+      proposalDue = proposal !== undefined;
       // An own turn with nothing new on the board, for example after a move only, makes no call.
       if (trigger === 'board-change' && !proposal && boardChanges(turn.board, previous).length === 0) return;
       // The phase timer turn only proposes. When it came early, or during the pause after a decline, it waits.
@@ -205,6 +208,7 @@ export class HarnessService {
       // The user started recording during the call: the agent must not speak on its own now (spec 006/R5).
       // A turn that gives a new requirement still runs; the gateway makes no audio during a recording.
       if (isOwnInitiative(trigger) && !release && this.isRecording(sessionId)) {
+        proposalDue = false;
         this.retryOwnTurn(sessionId, trigger);
         return;
       }
@@ -227,10 +231,12 @@ export class HarnessService {
       if (next && (await this.sessions.proposePhase(sessionId, next.id))) {
         this.bus.publish(sessionId, { type: 'phase:proposed', payload: { nextPhase: next } });
       }
+      proposalDue = false;
       await this.recordNotesAndTopics(sessionId, turn, phase, result.answer);
     } finally {
-      // When aborted, the newer turn runs next and owns the indicator.
+      // When aborted, the newer turn runs next and owns the indicator, and proposes when the proposal is still due.
       if (!signal.aborted) this.setThinking(sessionId, false);
+      if (proposalDue && !signal.aborted) this.ownTurns.retry(sessionId, 'phase-timer');
     }
   }
 

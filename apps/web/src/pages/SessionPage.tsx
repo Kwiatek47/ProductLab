@@ -54,6 +54,8 @@ export function SessionPage() {
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [agentSpeaking, setAgentSpeaking] = useState(false);
   const agentVoiceRef = useRef<AgentVoice | null>(null);
+  /** Sends the unsent board changes at once (BoardPanel `syncRef`). */
+  const boardSyncRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   useEffect(() => {
     const socket = openSessionSocket();
@@ -185,7 +187,16 @@ export function SessionPage() {
           proposal={state.pendingPhaseProposal}
           connected={connected}
           onRespond={async (accept) => {
-            const answered = await request<SessionState>('phase:respond', { accept });
+            // The board of the ending phase is saved with the last changes (spec 004/R6).
+            if (accept) await boardSyncRef.current?.();
+            let answered: SessionState;
+            try {
+              answered = await request<SessionState>('phase:respond', { accept });
+            } catch (error) {
+              if (!(error instanceof SocketError && error.code === 'INVALID_STATE')) throw error;
+              // Another tab answered first, or the session ended: show the current state.
+              answered = await request<SessionState>('session:join', { sessionId: id });
+            }
             setView((current) => {
               if (current.kind !== 'ready') return current;
               // The first turn of the new phase can start before this acknowledgement.
@@ -259,6 +270,7 @@ export function SessionPage() {
                 phase={boardPhase}
                 // While the connection is lost the board is read only (state 2.4).
                 readOnly={!connected || state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
+                syncRef={boardSyncRef}
                 send={(update: BoardUpdate) => request('board:update', update)}
                 reload={async () => {
                   const fresh = await request<SessionState>('session:join', { sessionId: id });

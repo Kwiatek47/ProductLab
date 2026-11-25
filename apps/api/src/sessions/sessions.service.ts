@@ -387,6 +387,10 @@ export class SessionsService {
         // Still under the row lock: a message that waits for the lock (addUserMessage)
         // reads the new current phase from the live state after the commit.
         await this.liveStates.save({ sessionId, currentPhaseId: phase.id, currentPhaseOrder: phase.order, phaseEndsAt: endsAt, deadlineAt });
+        // A new phase starts without a pause after a decline and without a proposal. Inside the
+        // transaction, so a failure here keeps the old phase and the caller can offer the proposal again.
+        await this.liveStates.saveNextProposalAt(sessionId, undefined);
+        await this.liveStates.takePendingPhase(sessionId);
         return { phase, hasNextPhase: ordered.some((candidate) => candidate.order > next.order) };
       })
       .catch(async (error: unknown) => {
@@ -394,9 +398,6 @@ export class SessionsService {
         throw error;
       });
     if (!started) return undefined;
-    // A new phase starts without a pause after a decline in the phase before.
-    await this.liveStates.saveNextProposalAt(sessionId, undefined);
-    await this.liveStates.takePendingPhase(sessionId);
     return { phase: toPhaseState(started.phase), hasNextPhase: started.hasNextPhase };
   }
 

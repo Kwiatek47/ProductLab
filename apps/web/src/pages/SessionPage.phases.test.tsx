@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { PhaseState, SessionState } from '../api';
+import { SocketError } from '../session-socket';
 import { FakeSessionSocket, startedState } from '../test-helpers';
 import { SessionPage } from './SessionPage';
 
@@ -139,6 +140,37 @@ describe('SessionPage phases', () => {
     const steps = within(screen.getByRole('list', { name: 'Fazy' })).getAllByRole('listitem');
     expect(steps[1]).toHaveAttribute('aria-current', 'step');
     expect(steps[0]).toHaveTextContent('✓');
+  });
+
+  it('"Przejdź dalej" first sends a board change made in the last 0.5 s (spec 004/R6)', async () => {
+    socket.respond('board:update', (payload) => ({ phaseId: 'phase-1', version: (payload as { version: number }).version }));
+    socket.respond('phase:respond', () => secondPhase);
+    await openWithState({ ...decomposition, pendingPhaseProposal: proposal });
+
+    fireEvent.click(within(screen.getByRole('list', { name: 'Paleta' })).getByRole('button', { name: 'Użytkownik' }));
+    await act(async () => {
+      fireEvent.click(within(card()!).getByRole('button', { name: 'Przejdź dalej' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(socket.sent.map((sent) => sent.event).slice(-2)).toEqual(['board:update', 'phase:respond']);
+    expect(socket.sent.at(-2)?.payload).toMatchObject({ phaseId: 'phase-1', version: 1, nodes: [{ type: 'user' }] });
+  });
+
+  it('hides a card that another tab already answered: INVALID_STATE loads the state again', async () => {
+    socket.respond('phase:respond', () => {
+      throw new SocketError('INVALID_STATE', 'No phase change proposal');
+    });
+    await openWithState({ ...decomposition, pendingPhaseProposal: proposal });
+    socket.respond('session:join', () => ({ ...decomposition, pendingPhaseProposal: null }));
+
+    await act(async () => {
+      fireEvent.click(within(card()!).getByRole('button', { name: 'Jeszcze chwilę' }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(socket.sent.at(-1)).toEqual({ event: 'session:join', payload: { sessionId: 'session-1' } });
+    expect(card()).not.toBeInTheDocument();
   });
 
   it('"Jeszcze chwilę" sends decline and hides the card; the phase stays', async () => {

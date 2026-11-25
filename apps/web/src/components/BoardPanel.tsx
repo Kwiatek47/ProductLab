@@ -49,6 +49,11 @@ export interface BoardPanelProps {
   send: (update: BoardUpdate) => Promise<unknown>;
   /** Joins again and returns the server's board of this phase (after STALE_BOARD_VERSION). */
   reload: () => Promise<{ board: Board; boardVersion: number } | undefined>;
+  /**
+   * Gets a function that sends the unsent changes at once and resolves when
+   * the server has them, for example before the phase changes (spec 004/R6).
+   */
+  syncRef?: { current?: () => Promise<void> };
 }
 
 type ElementNode = Node<BoardNodeData>;
@@ -119,7 +124,7 @@ function editLabel(editing: Editing, screen: boolean): string {
  * its full state 0.5 s after the last change, one update at a time, and
  * reloads from the server after STALE_BOARD_VERSION.
  */
-export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
+export function BoardPanel({ phase, readOnly, send, reload, syncRef }: BoardPanelProps) {
   const [nodes, setNodes] = useState<ElementNode[]>(() => toNodes(phase.board));
   const [edges, setEdges] = useState<Edge[]>(() => toEdges(phase.board));
   const [editing, setEditing] = useState<Editing | null>(null);
@@ -135,6 +140,8 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   const serverBoard = useRef(JSON.stringify(toWireBoard(nodes, edges)));
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inFlight = useRef(false);
+  /** The send in flight, or a resolved promise. It never rejects. */
+  const pending = useRef<Promise<void>>(Promise.resolve());
   const unmounted = useRef(false);
   const readOnlyRef = useRef(readOnly);
   const flushRef = useRef<() => void>(() => {});
@@ -160,7 +167,7 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
     const next = version.current + 1;
     inFlight.current = true;
     let sent = false;
-    send({ phaseId: phase.id, version: next, ...board })
+    pending.current = send({ phaseId: phase.id, version: next, ...board })
       .then(() => {
         version.current = next;
         serverBoard.current = json;
@@ -182,12 +189,27 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
         // Changes made during a successful request go out now.
         const changed = JSON.stringify(toWireBoard(latest.current.nodes, latest.current.edges)) !== serverBoard.current;
         if (sent && changed && !unmounted.current) schedule();
-      });
+      })
+      .then(() => undefined);
   }, [phase.id, send, reload, replaceBoard, schedule]);
 
   useEffect(() => {
     flushRef.current = flush;
   }, [flush]);
+
+  useEffect(() => {
+    if (!syncRef) return;
+    syncRef.current = async () => {
+      // A send in flight ends first; then the changes made since go out without the delay.
+      await pending.current;
+      clearTimeout(timer.current);
+      flushRef.current();
+      await pending.current;
+    };
+    return () => {
+      syncRef.current = undefined;
+    };
+  }, [syncRef]);
 
   useEffect(() => {
     latest.current = { nodes, edges };
