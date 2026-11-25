@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, vi } from 'vitest';
 import type { Board } from '../board';
 import { SocketError } from '../session-socket';
+import { stubScreenWidth } from '../test-helpers';
 import { BoardPanel, type BoardUpdate } from './BoardPanel';
 
 const emptyBoard: Board = { nodes: [], edges: [] };
@@ -30,6 +31,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 function renderBoard(board = emptyBoard, boardVersion = 0, readOnly = false) {
@@ -219,6 +221,62 @@ describe('BoardPanel', () => {
     expect(screen.queryByRole('list', { name: 'Paleta' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('API'));
     expect(screen.queryByRole('region', { name: 'Zaznaczono' })).not.toBeInTheDocument();
+  });
+
+  it('below 768 px is read-only with the phone note, even in a live phase (spec 004/R8)', async () => {
+    stubScreenWidth(375);
+    renderBoard(twoNodes, 1);
+
+    expect(screen.getByText('Na telefonie tablica jest tylko do podglądu.')).toBeInTheDocument();
+    expect(screen.queryByText('Strzałki rysujesz od kropki do kropki.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Paleta' })).not.toBeInTheDocument();
+    expect(screen.getByText('Aplikacja')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('API'));
+    fireEvent.doubleClick(screen.getByText('API'));
+    expect(screen.queryByRole('region', { name: 'Zaznaczono' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await passSyncDelay();
+    expect(sent).toEqual([]);
+  });
+
+  it('becomes editable when the screen grows to 768 px', () => {
+    const screenSize = stubScreenWidth(767);
+    renderBoard(twoNodes, 1);
+    expect(screen.queryByRole('list', { name: 'Paleta' })).not.toBeInTheDocument();
+
+    act(() => screenSize.setWidth(768));
+
+    expect(palette()).toBeInTheDocument();
+    expect(screen.queryByText('Na telefonie tablica jest tylko do podglądu.')).not.toBeInTheDocument();
+  });
+
+  it('still sends a change made just before the screen narrows to a phone', async () => {
+    const screenSize = stubScreenWidth(1024);
+    renderBoard(emptyBoard, 2);
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Serwis' }));
+
+    act(() => screenSize.setWidth(375));
+    await passSyncDelay();
+
+    expect(sent.map((update) => [update.version, update.nodes.length])).toEqual([[3, 1]]);
+  });
+
+  it('shows no phone note on a board that is read-only anyway', () => {
+    stubScreenWidth(375);
+    renderBoard(twoNodes, 1, true);
+
+    expect(screen.queryByText('Na telefonie tablica jest tylko do podglądu.')).not.toBeInTheDocument();
+  });
+
+  it('gives React Flow a box with a fixed height, so the board is not 0 px high in a column layout', () => {
+    // jsdom has no layout. React Flow takes 100% of its parent's height, and a percentage of
+    // a flex item in a column has no height on a 360 px phone (I1 bug). An absolute box
+    // inside the board area with a minimum height always has one.
+    renderBoard(twoNodes, 1, true);
+
+    const canvasBox = document.querySelector('.react-flow')?.parentElement;
+    expect(canvasBox).toHaveClass('absolute', 'inset-0');
+    expect(canvasBox?.parentElement?.className).toMatch(/\brelative\b.*\bmin-h-/);
   });
 
   it('after a failed send, waits for the next change instead of sending again', async () => {
