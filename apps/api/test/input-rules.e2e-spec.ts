@@ -114,6 +114,46 @@ describe('Input rules of endpoints and events without input (real PostgreSQL and
       await request(app.getHttpServer()).post('/api/auth/logout').set('Cookie', user.cookie).expect(204);
     });
 
+    it.each(['/api/modes', '/api/health'])('GET %s with an unknown query parameter gives 400, without one 200', async (path) => {
+      const response = await request(app.getHttpServer()).get(`${path}?x=1`).expect(400);
+      await request(app.getHttpServer()).get(path).expect(200);
+
+      expect((response.body as ErrorBody).details).toEqual([{ field: 'x', message: 'is not allowed' }]);
+    });
+
+    it.each([
+      ['a body field', '', { x: 1 }],
+      ['a query parameter', '?x=1', undefined],
+    ])('DELETE /api/users/me with %s gives 400 and keeps the account', async (_name, query, body) => {
+      const user = await registerUser(app);
+
+      const response = await request(app.getHttpServer())
+        .delete(`/api/users/me${query}`)
+        .set('Cookie', user.cookie)
+        .send(body)
+        .expect(400);
+
+      expect((response.body as ErrorBody).details).toEqual([{ field: 'x', message: 'is not allowed' }]);
+      expect(await prisma.user.findUnique({ where: { id: user.id } })).not.toBeNull();
+    });
+
+    it.each([
+      ['a body field', '', { x: 1 }],
+      ['a query parameter', '?x=1', undefined],
+    ])('DELETE /api/tasks/:id with %s gives 400', async (_name, query, body) => {
+      const admin = await registerUser(app);
+      await prisma.user.update({ where: { id: admin.id }, data: { role: 'ADMIN' } });
+
+      // An unknown id: without the rule the answer is 404, so no seeded task is ever archived here.
+      const response = await request(app.getHttpServer())
+        .delete(`/api/tasks/00000000-0000-4000-8000-000000000000${query}`)
+        .set('Cookie', admin.cookie)
+        .send(body)
+        .expect(400);
+
+      expect((response.body as ErrorBody).details).toEqual([{ field: 'x', message: 'is not allowed' }]);
+    });
+
     it('B4: GET /api/tasks?page=10001 gives 400, page=10000 is allowed', async () => {
       const admin = await registerUser(app);
       await prisma.user.update({ where: { id: admin.id }, data: { role: 'ADMIN' } });

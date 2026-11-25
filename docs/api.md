@@ -21,7 +21,7 @@ REST handles resources. WebSocket handles only the live session.
 ```
 
 - Lists are paginated with `?page=1&limit=20`. The response is `{ items, total, page, limit }`. `page` is 1 to 10000 in every list.
-- Unknown fields are rejected with 400 and one `details` entry per field (message `is not allowed`). This also applies to endpoints that take no body or no query: a body field on `POST /api/auth/logout` or `POST /api/sessions/:id/evaluation`, and a query parameter on `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/progress`, `GET /api/sessions/:id`, `GET /api/sessions/:id/evaluation` or `POST /api/sessions/:id/evaluation`.
+- Unknown fields are rejected with 400 and one `details` entry per field (message `is not allowed`). This also applies to endpoints that take no body or no query: a body field on `POST /api/auth/logout`, `POST /api/sessions/:id/evaluation`, `DELETE /api/users/me` or `DELETE /api/tasks/:id`, and a query parameter on `POST /api/auth/logout`, `GET /api/auth/me`, `DELETE /api/users/me`, `GET /api/modes`, `DELETE /api/tasks/:id`, `GET /api/progress`, `GET /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, `POST /api/sessions/:id/evaluation` or `GET /api/health`.
 
 ## REST API
 
