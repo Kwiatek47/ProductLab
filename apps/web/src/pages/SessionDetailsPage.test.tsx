@@ -63,6 +63,21 @@ afterEach(() => {
 });
 
 describe('Session details (spec 008/R2, "Zobacz rozmowę i tablice")', () => {
+  it('says that an ended session without live notes has no notes', async () => {
+    stubFetch({ [DETAILS_URL]: () => jsonResponse(200, { ...completed, observations: [] }) });
+    renderDetails();
+
+    expect(await screen.findByText('Brak notatek w tej sesji.')).toBeInTheDocument();
+    expect(screen.queryByText('Agent nie dodał jeszcze notatek.')).not.toBeInTheDocument();
+  });
+
+  it('says that a live session has no notes yet', async () => {
+    stubFetch({ [DETAILS_URL]: () => jsonResponse(200, { ...started, observations: [] }) });
+    renderDetails();
+
+    expect(await screen.findByText('Agent nie dodał jeszcze notatek.')).toBeInTheDocument();
+  });
+
   it('shows the conversation, the read-only board of each phase, the requirements and the live notes (008/A6)', async () => {
     stubFetch({ [DETAILS_URL]: () => jsonResponse(200, completed) });
     renderDetails();

@@ -101,7 +101,7 @@ export function SessionPage() {
       socket.on<{ status: SessionStatus }>('session:status', ({ status }) => {
         // After the end the agent voice stops (spec 006, with 005/R16).
         if (status !== 'IN_PROGRESS') agentVoice.setEnabled(false);
-        update((state) => ({ ...state, status }));
+        update((state) => withStatus(state, status));
       }),
       socket.on<PhaseProposal>('phase:proposed', (proposal) =>
         update((state) => ({ ...state, pendingPhaseProposal: proposal })),
@@ -478,10 +478,13 @@ function Conversation({ state, connected, disabled, voice, onSend }: Conversatio
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const endRef = useRef<HTMLLIElement | null>(null);
+  const listRef = useRef<HTMLOListElement | null>(null);
 
+  // Scrolls only the message list. scrollIntoView would also scroll the page,
+  // which on a phone hides the header (T22).
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: 'end' });
+    const list = listRef.current;
+    list?.scrollTo?.({ top: list.scrollHeight });
   }, [state.messages.length, state.agentThinking]);
 
   const submit = (event: FormEvent) => {
@@ -509,7 +512,7 @@ function Conversation({ state, connected, disabled, voice, onSend }: Conversatio
           onToggle={voice.onToggle}
         />
       </div>
-      <ol className="flex-1 space-y-3 overflow-y-auto p-4">
+      <ol ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-4">
         {state.messages.map((message) => (
           <li key={message.id} className={message.role === 'USER' ? 'flex justify-end' : 'flex justify-start'}>
             <div
@@ -541,7 +544,6 @@ function Conversation({ state, connected, disabled, voice, onSend }: Conversatio
             Agent mówi
           </li>
         )}
-        <li ref={endRef} aria-hidden="true" />
       </ol>
       <form onSubmit={submit} className="border-t border-slate-200 p-3">
         <label htmlFor="message" className="sr-only">
@@ -619,6 +621,19 @@ function withPhaseChange(state: SessionState, { phase, endsAt }: PhaseChange): S
       }
       return candidate;
     }),
+  };
+}
+
+/**
+ * `session:status`: after the end (3.2 to 3.5) no phase is active any more,
+ * so the header marks the last phase as done.
+ */
+function withStatus(state: SessionState, status: SessionStatus): SessionState {
+  if (status === 'CREATED' || status === 'IN_PROGRESS') return { ...state, status };
+  return {
+    ...state,
+    status,
+    phases: state.phases.map((phase) => (phase.status === 'ACTIVE' ? { ...phase, status: 'DONE' } : phase)),
   };
 }
 

@@ -244,6 +244,24 @@ describe('SessionPage', () => {
     expect(screen.queryByRole('region', { name: 'Notatki na żywo' })).not.toBeInTheDocument();
   });
 
+  it('scrolls only the message list to the last message, not the page', async () => {
+    const scrollTo = vi.fn();
+    const scrollIntoView = vi.fn();
+    // jsdom has no layout, so the test records the scroll calls on every element.
+    Object.assign(HTMLElement.prototype, { scrollTo, scrollIntoView });
+    try {
+      await openWithState({ ...startedState, messages: [agentMessage('m1', 'Od czego zaczniesz?')] });
+
+      const list = screen.getByText('Od czego zaczniesz?').closest('ol');
+      expect(scrollTo).toHaveBeenCalled();
+      expect(scrollTo.mock.contexts).toContain(list);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   describe('board (spec 004)', () => {
     const boardState = {
       ...startedState,
@@ -293,6 +311,21 @@ describe('SessionPage', () => {
   });
 
   describe('end states (spec 007)', () => {
+    it('marks no phase as active after session:status ends the session', async () => {
+      await openWithState(startedState);
+      expect(within(screen.getByRole('list', { name: 'Fazy' })).getByRole('listitem')).toHaveAttribute(
+        'aria-current',
+        'step',
+      );
+
+      act(() => socket.emitFromServer('session:status', { status: 'EVALUATING' }));
+
+      expect(await screen.findByRole('heading', { name: 'Oceniamy Twoją sesję' })).toBeInTheDocument();
+      const step = within(screen.getByRole('list', { name: 'Fazy' })).getByRole('listitem');
+      expect(step).not.toHaveAttribute('aria-current');
+      expect(within(step).getByLabelText('zakończona')).toBeInTheDocument();
+    });
+
     it('switches from 3.2 to 3.3 on session:status without a reload (007/A9)', async () => {
       const fetch = stubFetch({
         'GET /api/sessions/session-1/evaluation': () =>

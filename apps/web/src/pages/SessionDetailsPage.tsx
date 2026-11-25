@@ -119,7 +119,7 @@ export function SessionDetailsPage() {
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-4">
             <RequirementsList requirements={details.requirements} phases={details.phases} startedAt={details.startedAt} />
-            {details.liveNotes && <LiveNotesPanel observations={details.observations} />}
+            {details.liveNotes && <LiveNotesPanel observations={details.observations} ended={!live} />}
           </div>
           <Conversation messages={details.messages} />
         </div>
