@@ -56,18 +56,39 @@ export function notifyUnauthorized(): void {
   unauthorizedListeners.forEach((listener) => listener());
 }
 
+/** Requests that have not answered yet. Logout aborts them. */
+const runningRequests = new Set<AbortController>();
+
+/**
+ * Aborts every running request. After logout their answers (401) belong to
+ * the old login session: they must not show an error or log out a new login.
+ */
+function abortRunningRequests(): void {
+  runningRequests.forEach((controller) => controller.abort());
+  runningRequests.clear();
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method,
-    credentials: 'same-origin',
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!response.ok) {
-    if (response.status === 401) notifyUnauthorized();
-    throw new ApiError(response.status, await readJson<ErrorBody>(response));
+  const controller = new AbortController();
+  runningRequests.add(controller);
+  try {
+    const response = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: controller.signal,
+    });
+    // An aborted request can still get its answer: it is ignored.
+    controller.signal.throwIfAborted();
+    if (!response.ok) {
+      if (response.status === 401) notifyUnauthorized();
+      throw new ApiError(response.status, await readJson<ErrorBody>(response));
+    }
+    return (await readJson<T>(response)) as T;
+  } finally {
+    runningRequests.delete(controller);
   }
-  return (await readJson<T>(response)) as T;
 }
 
 async function readJson<T>(response: Response): Promise<T | undefined> {
@@ -357,7 +378,8 @@ export const api = {
   me: () => request<User>('GET', '/api/auth/me'),
   register: (input: RegisterInput) => request<User>('POST', '/api/auth/register', input),
   login: (input: LoginInput) => request<User>('POST', '/api/auth/login', input),
-  logout: () => request<void>('POST', '/api/auth/logout'),
+  /** Ends the login session, then aborts the requests that are still running. */
+  logout: () => request<void>('POST', '/api/auth/logout').finally(abortRunningRequests),
   updateProfile: (input: ProfileInput) => request<User>('PUT', '/api/users/me', input),
   deleteAccount: () => request<void>('DELETE', '/api/users/me'),
   modes: () => request<ModesResponse>('GET', '/api/modes'),
