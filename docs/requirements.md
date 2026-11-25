@@ -28,7 +28,7 @@ Values marked "(proposed)" were proposed on 2026-11-23 and are not yet confirmed
 | ID | Area | Requirement |
 |---|---|---|
 | NFR1 | Performance | REST requests without AI calls: p95 under 300 ms (proposed). p95 means 95% of requests are faster. |
-| NFR2 | Performance | First agent text reply: p95 under 5 s after the user message (proposed). |
+| NFR2 | Performance | First agent text reply: p95 under 6 s after the user message. Accepted by the author on 2026-11-25: the T24 trial measured p95 5.8 s with the chosen model (the target was 5 s). |
 | NFR3 | Performance | Voice, from end of recording to agent voice: under 8 s (proposed). To be confirmed with a prototype. |
 | NFR4 | Scale | 10 concurrent sessions on one `api` instance. |
 | NFR5 | Reliability | Messages and live notes are never lost. After a crash, the board loses at most 30 s of work. |
