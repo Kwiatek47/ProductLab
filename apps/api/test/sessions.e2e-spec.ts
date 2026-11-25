@@ -180,6 +180,24 @@ describe('Sessions (real PostgreSQL and Redis)', () => {
       expect(matching.map((task) => task.id)).toContain((second.body as { task: { id: string } }).task.id);
     });
 
+    it('returns 404 "no task" without taskId when no active task matches the mode and level (spec 003, "Edge cases")', async () => {
+      const user = await registerUser(app);
+      const matching = await prisma.task.findMany({
+        where: { archived: false, level: 'SENIOR', modes: { has: 'SYSTEM_DESIGN' } },
+        select: { id: true },
+      });
+      const ids = matching.map((task) => task.id);
+      await prisma.task.updateMany({ where: { id: { in: ids } }, data: { archived: true } });
+      try {
+        const response = await createSession(user.cookie, { mode: 'SYSTEM_DESIGN', level: 'SENIOR' }).expect(404);
+
+        expect((response.body as { message: string }).message).toBe('no task');
+        expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
+      } finally {
+        await prisma.task.updateMany({ where: { id: { in: ids } }, data: { archived: false } });
+      }
+    });
+
     it('returns 401 without login', async () => {
       await request(app.getHttpServer()).post('/api/sessions').send({ mode: 'SYSTEM_DESIGN', level: 'MID' }).expect(401);
     });

@@ -114,6 +114,36 @@ describe('Interviewer', () => {
     expect(result?.answer.say).toBe('Valid');
   });
 
+  it('keeps a note of exactly 120 characters whole (spec 005/R12)', async () => {
+    const llm = new FakeLlmClient();
+    const note = { criterion: 'scaling', sentiment: 'POSITIVE', text: 'x'.repeat(120) };
+    llm.reply(JSON.stringify({ say: 'x', notes: [note], coveredTopics: [], requestPhaseChange: false }));
+
+    const result = await new Interviewer(llm).ask(request, { language: 'EN', requireSay: true });
+
+    expect(result).toEqual({ fallback: false, answer: expect.objectContaining({ notes: [note] }) as unknown });
+    expect(llm.requests).toHaveLength(1);
+  });
+
+  it('sends the fallback sentence with no notes after two answers with a note over 120 characters (spec 005/R12, R9)', async () => {
+    const llm = new FakeLlmClient();
+    const tooLong = JSON.stringify({
+      say: 'x',
+      notes: [{ criterion: 'scaling', sentiment: 'POSITIVE', text: 'x'.repeat(121) }],
+      coveredTopics: [],
+      requestPhaseChange: false,
+    });
+    llm.reply(tooLong, tooLong);
+
+    const result = await new Interviewer(llm).ask(request, { language: 'EN', requireSay: true });
+
+    expect(result).toEqual({
+      fallback: true,
+      answer: { say: FALLBACK_SENTENCES.EN, notes: [], coveredTopics: [], requestPhaseChange: false },
+    });
+    expect(llm.requests).toHaveLength(2);
+  });
+
   it('returns undefined and does not retry when the signal aborts during the call', async () => {
     const llm = new FakeLlmClient();
     const controller = new AbortController();
