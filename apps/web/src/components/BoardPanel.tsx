@@ -227,6 +227,24 @@ export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload, syncRe
   }, [nodes, edges, readOnlyProp, schedule]);
 
   useEffect(() => {
+    // A reload or close within the 0.5 s delay must not lose the last change (spec 004/R4, R7).
+    // flush sends nothing when the server already has this board.
+    const flushNow = () => {
+      clearTimeout(timer.current);
+      flushRef.current();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
     unmounted.current = false;
     return () => {
       unmounted.current = true;
