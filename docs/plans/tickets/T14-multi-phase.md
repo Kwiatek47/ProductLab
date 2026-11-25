@@ -2,7 +2,7 @@
 id: T14
 title: Multi-phase modes and phase change
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 3
 group: W3-B
