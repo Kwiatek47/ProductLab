@@ -108,8 +108,8 @@ graph LR
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
   class T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T26,T27,T28,T29 done
-  class T23,T24 hitl
-  class T25 ready
+  class T23 hitl
+  class T24,T25 review
 ```
 <!-- dag:mermaid:end -->
 
@@ -217,8 +217,8 @@ Checked on 2026-11-25 with real AI (`gpt-6-luna`, `gpt-6.2-sol`, ElevenLabs `scr
 | [T21](tickets/T21-cache.md) | Cache for modes and task lists | 002/US1, 002/US2 | AFK | T09, T10, T18 | T25 | 5 | W5-A | Done |
 | [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Done |
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
-| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | HITL |
-| [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Ready |
+| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | In Review |
+| [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | In Review |
 | [T26](tickets/T26-board-fixes.md) | Board - keep the last change on reload, place new elements apart | 004/US1, 004/US2 | AFK | - | - | 7 | W7-A | Done |
 | [T27](tickets/T27-session-screen-fixes.md) | Session screens - ended notes text, phone scroll, logout errors, end state header | 005/US4, 008/US2 | AFK | - | - | 7 | W7-A | Done |
 | [T28](tickets/T28-contract-gaps.md) | API contract gaps and outdated architecture text | - | AFK | - | - | 7 | W7-A | Done |
