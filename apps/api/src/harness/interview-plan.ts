@@ -27,6 +27,12 @@ export interface PlanInput {
   uncoveredTopics?: readonly string[];
   /** Name of the next phase, when this turn proposes it because the phase time is up (spec 005/R13). */
   proposedPhase?: string;
+  /**
+   * Name of the next phase, when the interviewer may request it now with
+   * `requestPhaseChange` (spec 005/R13): not in the last phase, not while a
+   * proposal waits, not in the pause after a decline.
+   */
+  nextPhase?: string;
 }
 
 /**
@@ -44,7 +50,7 @@ export function interviewHint(input: PlanInput): string {
   const phaseTime =
     phaseMinutes > 0 ? `${phaseMinutes} minutes left in the phase.` : 'The phase time is up.';
   const sessionTime = `${minutesLeft(input.now, input.deadlineAt)} minutes left in the session.`;
-  return [task, focus(input), proposal(input), `Phase: ${input.phase.name}.`, phaseTime, sessionTime]
+  return [task, focus(input), proposal(input) || whenDone(input), `Phase: ${input.phase.name}.`, phaseTime, sessionTime]
     .filter(Boolean)
     .join(' ');
 }
@@ -54,6 +60,17 @@ function proposal(input: PlanInput): string {
   return input.proposedPhase
     ? `The phase time is up. Tell the candidate in one short sentence that you propose moving to the next phase, ${input.proposedPhase}, and that they confirm it with the button on the screen.`
     : '';
+}
+
+/**
+ * What to do when the candidate says the phase is done (T24: without this line
+ * the real model kept asking questions and never set requestPhaseChange).
+ */
+function whenDone(input: PlanInput): string {
+  if (input.trigger !== 'user-message') return '';
+  return input.nextPhase
+    ? `If the candidate says they are done with this phase or asks to move on, set "requestPhaseChange" to true, ask no new question, and say in one short sentence that you propose moving to the next phase, ${input.nextPhase}, and that they confirm it with the button on the screen.`
+    : 'If the candidate says they are done, ask no new question and tell them in one short sentence that they can end the session with the "Zakończ" button.';
 }
 
 /** The one extra instruction of the turn: a new requirement first, else the topics. */
@@ -75,7 +92,7 @@ const turnTasks: Record<TurnTrigger, string> = {
   'phase-start':
     'A new phase starts now. Say in one short sentence what this phase is about and ask its first question. Build on the boards of the earlier phases.',
   silence:
-    'The user sent no message and made no board change for 60 seconds. Ask one short question that helps them continue.',
+    'The user sent no message and made no board change for 60 seconds. Do not repeat your last question. Give a small hint or ask a narrower question that helps them continue.',
   'phase-timer': 'The time of this phase is up.',
 };
 
