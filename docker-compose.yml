@@ -39,8 +39,22 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-productlab}:${POSTGRES_PASSWORD:-productlab}@postgres:5432/${POSTGRES_DB:-productlab}
       REDIS_URL: redis://redis:6379
       PORT: "3000"
+      # Optional. Without the key the interviewer runs offline (docs/architecture.md, "Fixed rules").
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_INTERVIEWER_MODEL: ${OPENAI_INTERVIEWER_MODEL:-}
+      OPENAI_EVALUATOR_MODEL: ${OPENAI_EVALUATOR_MODEL:-}
+      # Optional. Without the key voice is off and the conversation works by text.
+      ELEVENLABS_API_KEY: ${ELEVENLABS_API_KEY:-}
+      ELEVENLABS_STT_MODEL: ${ELEVENLABS_STT_MODEL:-}
+      ELEVENLABS_TTS_MODEL: ${ELEVENLABS_TTS_MODEL:-}
+      ELEVENLABS_VOICE_PL: ${ELEVENLABS_VOICE_PL:-}
+      ELEVENLABS_VOICE_EN: ${ELEVENLABS_VOICE_EN:-}
+      # Optional. The seed at start gives this registered user the ADMIN role (spec 002/R10).
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+    # Only this computer can call api directly. Other clients go through web,
+    # because api trusts the client address that nginx adds (spec 001/R10).
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       postgres:
         condition: service_healthy

@@ -14,6 +14,8 @@ integration: "I2 Real AI quality"
 
 # T24: Trial of 10 sessions with real AI
 
+Deferred on 2026-11-24: the author deferred the model choice (T02). This ticket waits for T02 and does not block T25. Without it, integration point I2 stays open.
+
 ## Goal
 
 The interviewer and the evaluator work well with the chosen models before the final verification. architecture.md, "Risks", asks for about 10 scripted sessions.
@@ -33,6 +35,8 @@ The interviewer and the evaluator work well with the chosen models before the fi
 - [ ] H1: A table of the 10 sessions with time to first reply, cost, failures and the author's fairness note, saved in the Handoff section.
 - [ ] H2: NFR2 and NFR17 are met, or the author accepts the measured values and `docs/requirements.md` is updated.
 - [ ] H3: The author confirms that the interviewer does not sound scripted in at least 8 of 10 sessions.
+- [ ] `006/A7` (moved from T15 on 2026-11-24): Manual with real ElevenLabs keys: full voice exchange in Polish, button locks.
+- [ ] `006/A8` (moved from T15 on 2026-11-24): Manual with real ElevenLabs keys: under 8 s from end of recording to agent audio in 8 of 10 tries.
 
 ## Test boundaries
 

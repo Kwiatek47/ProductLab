@@ -10,3 +10,199 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum Language {
+  PL
+  EN
+}
+
+/// Account (spec 001). The email is stored in lower case, so it is unique without regard to letter case.
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  passwordHash    String
+  displayName     String
+  role            Role      @default(USER)
+  defaultLanguage Language  @default(PL)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  sessions        Session[]
+}
+
+enum Level {
+  JUNIOR
+  MID
+  SENIOR
+}
+
+enum SessionStatus {
+  CREATED
+  IN_PROGRESS
+  EVALUATING
+  COMPLETED
+  EVALUATION_FAILED
+  ABANDONED
+}
+
+enum PhaseStatus {
+  PENDING
+  ACTIVE
+  DONE
+}
+
+enum MessageRole {
+  USER
+  AGENT
+}
+
+enum MessageSource {
+  TEXT
+  VOICE
+}
+
+/// Task from the catalog (spec 002/R3). Archived, never deleted.
+/// `modes` holds mode keys from the code definitions (src/catalog/definitions.ts).
+model Task {
+  id                  String    @id @default(uuid())
+  number              Int       @unique @default(autoincrement())
+  title               String
+  text                String
+  modes               String[]
+  level               Level
+  /// Hidden note for the interviewer: expected topics. Never sent to a user.
+  expectedTopics      String[]
+  /// Hidden note for the interviewer: 3 to 4 planned new requirements. Never sent to a user.
+  plannedRequirements String[]
+  archived            Boolean   @default(false)
+  /// Set only on tasks added by the seed: the seed title it came from. Admins can rename a task,
+  /// so the seed recognises its tasks by this key and never adds a renamed one again.
+  seedKey             String?   @unique
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  sessions            Session[]
+}
+
+/// One interview (spec 003). `mode` is a mode key from the code definitions.
+model Session {
+  id                String         @id @default(uuid())
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  task              Task           @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  taskId            String
+  mode              String
+  level             Level
+  language          Language
+  liveNotes         Boolean
+  status            SessionStatus  @default(CREATED)
+  definitionVersion String
+  createdAt         DateTime       @default(now())
+  startedAt         DateTime?
+  endedAt           DateTime?
+  deadlineAt        DateTime?
+  phases            SessionPhase[]
+  requirements      Requirement[]
+  evaluation        Evaluation?
+
+  @@index([userId, status])
+}
+
+/// One phase of a session. `phaseKey` is a phase key from the code definitions.
+/// `board` is one React Flow document (nodes and edges) with a version number.
+model SessionPhase {
+  id           String        @id @default(uuid())
+  session      Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId    String
+  order        Int
+  phaseKey     String
+  status       PhaseStatus   @default(PENDING)
+  board        Json          @default("{\"nodes\":[],\"edges\":[]}")
+  boardVersion Int           @default(0)
+  startedAt    DateTime?
+  endsAt       DateTime?
+  endedAt      DateTime?
+  messages     Message[]
+  requirements Requirement[]
+  observations Observation[]
+
+  @@unique([sessionId, order])
+}
+
+/// A planned requirement of a session. `sessionPhaseId` and `releasedAt` stay null until it is released.
+model Requirement {
+  id             String        @id @default(uuid())
+  session        Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId      String
+  sessionPhase   SessionPhase? @relation(fields: [sessionPhaseId], references: [id], onDelete: Cascade)
+  sessionPhaseId String?
+  text           String
+  releasedAt     DateTime?
+}
+
+/// Text from the user or the agent (spec 005).
+/// `seq` keeps the order of messages written in the same millisecond.
+model Message {
+  id             String        @id @default(uuid())
+  seq            Int           @unique @default(autoincrement())
+  sessionPhase   SessionPhase  @relation(fields: [sessionPhaseId], references: [id], onDelete: Cascade)
+  sessionPhaseId String
+  role           MessageRole
+  source         MessageSource @default(TEXT)
+  text           String
+  createdAt      DateTime
+
+  @@index([sessionPhaseId, seq])
+}
+
+enum Sentiment {
+  POSITIVE
+  NEGATIVE
+}
+
+/// Live note of the interviewer (spec 005/R12). `criterionKey` is a criterion key of the phase definition.
+/// `seq` keeps the order of notes written in the same millisecond.
+model Observation {
+  id             String       @id @default(uuid())
+  seq            Int          @unique @default(autoincrement())
+  sessionPhase   SessionPhase @relation(fields: [sessionPhaseId], references: [id], onDelete: Cascade)
+  sessionPhaseId String
+  criterionKey   String
+  sentiment      Sentiment
+  text           String
+  createdAt      DateTime
+
+  @@index([sessionPhaseId, seq])
+}
+
+/// Result of a COMPLETED session (spec 007/R5). `overallScore` is from 0 to 100, calculated by code (spec 007/R4).
+/// `strengths` and `improvements` hold exactly 3 texts each, in the session language.
+model Evaluation {
+  id              String           @id @default(uuid())
+  session         Session          @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionId       String           @unique
+  overallScore    Int
+  strengths       String[]
+  improvements    String[]
+  createdAt       DateTime
+  criterionScores CriterionScore[]
+}
+
+/// Score of one criterion (spec 007/R5). The key and the Polish name are stored, so an old result
+/// stays readable after the definitions change. `order` keeps the order of the definitions.
+model CriterionScore {
+  id            String     @id @default(uuid())
+  evaluation    Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  evaluationId  String
+  order         Int
+  phaseKey      String
+  criterionKey  String
+  criterionName String
+  score         Int
+  justification String
+
+  @@unique([evaluationId, criterionKey])
+}

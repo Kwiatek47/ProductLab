@@ -24,5 +24,5 @@ COPY apps/api/prisma.config.ts apps/api/
 WORKDIR /repo/apps/api
 USER node
 EXPOSE 3000
-# One API instance: apply pending migrations, then start the server.
-CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && exec node dist/main.js"]
+# One API instance: apply pending migrations, add missing seed tasks, then start the server.
+CMD ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/seed.js && exec node dist/main.js"]

@@ -1,26 +1,96 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
+import { api, ApiError, onUnauthorized, type User } from './api';
+import { AdminPage } from './pages/AdminPage';
+import { HomePage } from './pages/HomePage';
+import { LoginPage } from './pages/LoginPage';
+import { SessionDetailsPage } from './pages/SessionDetailsPage';
+import { SessionPage } from './pages/SessionPage';
 
-type ApiStatus = 'checking' | 'ok' | 'error';
+type AuthState =
+  | { status: 'loading' }
+  | { status: 'offline' }
+  | { status: 'anonymous' }
+  | { status: 'user'; user: User };
 
-const statusText: Record<ApiStatus, string> = {
-  checking: 'Sprawdzanie połączenia z serwerem…',
-  ok: 'Serwer działa.',
-  error: 'Brak połączenia z serwerem.',
-};
-
+/**
+ * App shell with the routes: /login, / (home), /sessions/:id,
+ * /sessions/:id/details (spec 008/R2) and /admin
+ * (only for ADMIN; a USER goes to /, spec 002/A12).
+ * Without a login session every page goes to /login (spec 001, "User
+ * interface"). After login the user goes to /.
+ */
 export function App() {
-  const [status, setStatus] = useState<ApiStatus>('checking');
+  const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
 
   useEffect(() => {
-    fetch('/api/health')
-      .then((response) => setStatus(response.ok ? 'ok' : 'error'))
-      .catch(() => setStatus('error'));
+    let active = true;
+    api
+      .me()
+      .then((user) => active && setAuth({ status: 'user', user }))
+      .catch((error: unknown) => {
+        if (!active) return;
+        const anonymous = error instanceof ApiError && error.status === 401;
+        setAuth({ status: anonymous ? 'anonymous' : 'offline' });
+      });
+    const unsubscribe = onUnauthorized(() => setAuth({ status: 'anonymous' }));
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, []);
 
+  if (auth.status === 'loading') return <CenteredText text="Ładowanie…" />;
+  if (auth.status === 'offline') return <CenteredText text="Brak połączenia z serwerem." />;
+
+  const user = auth.status === 'user' ? auth.user : null;
+  const loggedIn = (page: ReactNode) => (user ? page : <Navigate to="/login" replace />);
+
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center gap-4 bg-slate-50 p-4 text-slate-900">
-      <h1 className="text-3xl font-bold">ProductLab</h1>
-      <p role="status">{statusText[status]}</p>
+    <BrowserRouter>
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            user ? (
+              <Navigate to="/" replace />
+            ) : (
+              <LoginPage onLoggedIn={(loggedInUser) => setAuth({ status: 'user', user: loggedInUser })} />
+            )
+          }
+        />
+        <Route
+          path="/"
+          element={loggedIn(
+            user && (
+              <HomePage
+                user={user}
+                onLogout={async () => {
+                  await api.logout().catch(() => undefined);
+                  setAuth({ status: 'anonymous' });
+                }}
+                onUserChange={(changed) => setAuth({ status: 'user', user: changed })}
+                onAccountDeleted={() => setAuth({ status: 'anonymous' })}
+              />
+            ),
+          )}
+        />
+        <Route path="/sessions/:id" element={loggedIn(<SessionPage />)} />
+        <Route path="/sessions/:id/details" element={loggedIn(<SessionDetailsPage />)} />
+        <Route
+          path="/admin"
+          element={loggedIn(user?.role === 'ADMIN' ? <AdminPage user={user} /> : <Navigate to="/" replace />)}
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+function CenteredText({ text }: { text: string }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4 text-slate-700">
+      <p role="status">{text}</p>
     </main>
   );
 }

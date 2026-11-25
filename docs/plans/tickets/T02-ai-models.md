@@ -14,6 +14,8 @@ integration: ""
 
 # T02: Choose AI models and set API keys
 
+Deferred on 2026-11-24 by the author. Code reads model names and keys from environment variables, and tests use fakes. T15 does not wait for this ticket. T24 does.
+
 ## Goal
 
 The OpenAI and ElevenLabs models are chosen and recorded, and the author has working keys in the local `.env`. This closes the first item of "Open technical decisions" in `docs/architecture.md`.

@@ -12,3 +12,4 @@ dist/
 coverage/
 apps/api/src/generated/
 *.tsbuildinfo
+dump.rdb
