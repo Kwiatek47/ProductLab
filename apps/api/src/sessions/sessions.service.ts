@@ -415,6 +415,21 @@ export class SessionsService {
     };
   }
 
+  /**
+   * Sets an own EVALUATION_FAILED session back to EVALUATING for the retry (spec 007/R8).
+   * One statement, so of two retries at the same time only one wins: the other gets 409.
+   * Another user's session gives 404.
+   */
+  async retryEvaluation(userId: string, sessionId: string): Promise<void> {
+    const { count } = await this.prisma.session.updateMany({
+      where: { id: sessionId, userId, status: 'EVALUATION_FAILED' },
+      data: { status: 'EVALUATING' },
+    });
+    if (count > 0) return;
+    await this.assertOwner(userId, sessionId);
+    throw new ConflictException('Only a failed evaluation can be retried');
+  }
+
   /** Ids of the sessions that wait for their evaluation, for example after a restart (spec 007/R10). */
   async evaluatingSessionIds(): Promise<string[]> {
     const sessions = await this.prisma.session.findMany({ where: { status: 'EVALUATING' }, select: { id: true } });

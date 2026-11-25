@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `GET /api/sessions/:id`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, `GET /api/progress`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `GET /api/sessions/:id`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, `POST /api/sessions/:id/evaluation`, `GET /api/progress`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -189,7 +189,13 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - `overallScore` is from 0 to 100, calculated by code: `round((s - 1) / 4 * 100)`, where `s` is the average of the criterion scores (spec 007/R4). Each `score` is an integer from 1 to 5. `strengths` and `improvements` have exactly 3 texts. The texts are in the session language. The criterion `name` is the Polish name stored with the result.
 - `phases` groups the criteria by phase, in the order of the session phases. Only phases that ran have criteria.
 - Any other status, another user's session or an unknown id: 404 with message `Evaluation not found`.
-- The retry `POST /api/sessions/:id/evaluation` comes with T16.
+
+`POST /api/sessions/:id/evaluation` (spec 007/R8):
+- Retries the evaluation of an own `EVALUATION_FAILED` session. No body. The status becomes `EVALUATING`, the server sends `session:status` `EVALUATING`, and a new evaluation runs in the background as described in "Evaluation". Response 202 with an empty body.
+- The status changes in one statement, so of two retries at the same time (a double click, two tabs) only one gets 202 and only one evaluation runs.
+- A retry while the API shuts down leaves the session `EVALUATING`; it is evaluated at the next start, like any evaluation that a shutdown stopped.
+- Any other status: 409 with message `Only a failed evaluation can be retried`.
+- Another user's session or an unknown id: 404 with message `Session not found`.
 
 `GET /api/progress` (spec 008/R4, R5):
 - Response 200, the statistics of the current user:
@@ -297,7 +303,7 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `phase:proposed` | `nextPhase` | The agent proposes the next phase |
 | `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
 | `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends (`secondsLeft` is 300). Sent once. It is not sent again after a restart inside the last 5 minutes: the client also shows the warning from `deadlineAt`. |
-| `session:status` | `status` | Status change: `EVALUATING` or `ABANDONED` at the end, then `COMPLETED` or `EVALUATION_FAILED` when the evaluation finishes |
+| `session:status` | `status` | Status change: `EVALUATING` or `ABANDONED` at the end, then `COMPLETED` or `EVALUATION_FAILED` when the evaluation finishes. `EVALUATING` again after a retry (`POST /api/sessions/:id/evaluation`) |
 | `error` | `code`, `message` | Error not linked to a specific client event |
 
 ### Error codes

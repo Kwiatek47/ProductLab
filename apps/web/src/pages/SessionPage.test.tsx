@@ -60,6 +60,16 @@ async function openWithState(state = createdState) {
   await act(() => socket.connect());
 }
 
+/** The result after a retry, for the session screen tests. */
+const RETRIED_RESULT = {
+  sessionId: 'session-1',
+  overallScore: 75,
+  strengths: ['S1', 'S2', 'S3'],
+  improvements: ['I1', 'I2', 'I3'],
+  createdAt: '2026-11-24T10:16:00.000Z',
+  phases: [],
+};
+
 describe('SessionPage', () => {
   it('joins the session from the URL after the connection opens', async () => {
     await openWithState();
@@ -347,6 +357,40 @@ describe('SessionPage', () => {
       act(() => socket.emitFromServer('session:status', { status: 'EVALUATION_FAILED' }));
 
       expect(screen.getByRole('heading', { name: 'Nie udało się ocenić sesji' })).toBeInTheDocument();
+    });
+
+    it('goes from 3.4 to 3.2 after "Oceń ponownie" and session:status, then to 3.3 (007/A10)', async () => {
+      stubFetch({
+        'POST /api/sessions/session-1/evaluation': () => new Response(null, { status: 202 }),
+        'GET /api/sessions/session-1/evaluation': () => jsonResponse(200, RETRIED_RESULT),
+      });
+      await openWithState({ ...startedState, status: 'EVALUATION_FAILED' });
+      const button = await screen.findByRole('button', { name: 'Oceń ponownie' });
+
+      fireEvent.click(button);
+      // After the 202 the button stays blocked until the server sends the new status.
+      await waitFor(() => expect(button).toBeDisabled());
+      act(() => socket.emitFromServer('session:status', { status: 'EVALUATING' }));
+
+      expect(screen.getByRole('heading', { name: 'Oceniamy Twoją sesję' })).toBeInTheDocument();
+      act(() => socket.emitFromServer('session:status', { status: 'COMPLETED' }));
+      expect(await screen.findByText('75')).toBeInTheDocument();
+    });
+
+    it('shows 3.4 with "Oceń ponownie" again when the retry failed before its acknowledgement arrived', async () => {
+      let accept: (response: Response) => void = () => {};
+      stubFetch({
+        'POST /api/sessions/session-1/evaluation': () => new Promise<Response>((resolve) => (accept = resolve)),
+      });
+      await openWithState({ ...startedState, status: 'EVALUATION_FAILED' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Oceń ponownie' }));
+
+      act(() => socket.emitFromServer('session:status', { status: 'EVALUATING' }));
+      act(() => socket.emitFromServer('session:status', { status: 'EVALUATION_FAILED' }));
+      await act(() => Promise.resolve(accept(new Response(null, { status: 202 }))));
+
+      expect(screen.getByRole('heading', { name: 'Nie udało się ocenić sesji' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Oceń ponownie' })).toBeEnabled();
     });
   });
 });

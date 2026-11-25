@@ -364,6 +364,9 @@ export const api = {
     ),
   evaluation: (sessionId: string) =>
     request<EvaluationView>('GET', `/api/sessions/${encodeURIComponent(sessionId)}/evaluation`),
+  /** Retries a failed evaluation (spec 007/R8): 202, then the session is EVALUATING. 409 for another status. */
+  retryEvaluation: (sessionId: string) =>
+    request<void>('POST', `/api/sessions/${encodeURIComponent(sessionId)}/evaluation`),
   availableTasks: (page: number) =>
     request<Page<AvailableTask>>('GET', `/api/tasks/available?page=${page}&limit=${AVAILABLE_TASKS_PAGE_SIZE}`),
   /** The user's CREATED or IN_PROGRESS session, if any (spec 003/R5): at most one exists. */
