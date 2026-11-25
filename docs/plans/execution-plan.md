@@ -50,8 +50,14 @@ graph LR
     T21["T21 Cache for modes and task lists"]
     T22["T22 Mobile layouts"]
   end
-  subgraph W6["Wave 6 · System verification"]
+  subgraph W6["Wave 6"]
     T25[["T25 Final system verification · I3"]]
+  end
+  subgraph W7["Wave 7 · System verification"]
+    T26["T26 Board - keep the last change on reload, place new elements apart"]
+    T27["T27 Session screens - ended notes text, phone scroll, logout errors, end state header"]
+    T28["T28 API contract gaps and outdated architecture text"]
+    T29["T29 Missing tests and the harness coverage threshold"]
   end
   T01 --> T04
   T04 --> T05
@@ -103,7 +109,7 @@ graph LR
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
   class T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22 done
   class T23,T24 hitl
-  class T25 ready
+  class T25,T26,T27,T28,T29 ready
 ```
 <!-- dag:mermaid:end -->
 
@@ -118,6 +124,7 @@ graph LR
 | 4 | T13, T18, T24 | History and progress need results. The AI trial needs all phases and the evaluator. |
 | 5 | T16, T21, T22 | Retry, cache and mobile layouts need the screens and data they extend. |
 | 6 System verification | T25 | `/spec-review` and `/retro` on the integrated system. |
+| 7 Gaps from T25 | T26, T27, T28, T29 | Gaps found by the spec review and the I1 findings on 2026-11-25. No new behaviour. |
 
 Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs report` shows it `Ready`, even if other tickets of its wave are still running.
 
@@ -134,6 +141,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | W4-A, W4-B | T13, T18; T24 | T13 and T18 add different home tabs. |
 | W5-A | T16, T21, T22 | |
 | W6-A | T25 | |
+| W7-A | T26, T27, T28, T29 | T26 board files, T27 session and details screens, T28 gateway, controllers and docs, T29 test files and jest config. No shared files. |
 
 ## File hotspots
 
@@ -146,7 +154,7 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 
 - **HITL (4)**: T02 choose AI models and set keys; T03 choose deployment target (done: no target for now); T23 deploy step (deferred until a target exists); T24 trial of 10 sessions with real AI (deferred with T02, does not block T25).
 - **Human gates that are not tickets**: the author approves each spec (status `approved`) before its tickets become `Ready`; the author says yes to merging into `main` at the start of each `/implement-spec` run, and to every push.
-- **AFK (21)**: all other tickets.
+- **AFK (25)**: all other tickets.
 
 ## Integration points
 
@@ -201,4 +209,8 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
 | [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | HITL |
 | [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Ready |
+| [T26](tickets/T26-board-fixes.md) | Board - keep the last change on reload, place new elements apart | 004/US1, 004/US2 | AFK | - | - | 7 | W7-A | Ready |
+| [T27](tickets/T27-session-screen-fixes.md) | Session screens - ended notes text, phone scroll, logout errors, end state header | 005/US4, 008/US2 | AFK | - | - | 7 | W7-A | Ready |
+| [T28](tickets/T28-contract-gaps.md) | API contract gaps and outdated architecture text | - | AFK | - | - | 7 | W7-A | Ready |
+| [T29](tickets/T29-test-gaps.md) | Missing tests and the harness coverage threshold | - | AFK | - | - | 7 | W7-A | Ready |
 <!-- dag:table:end -->
