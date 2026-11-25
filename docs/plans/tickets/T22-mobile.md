@@ -2,7 +2,7 @@
 id: T22
 title: Mobile layouts
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 5
 group: W5-A

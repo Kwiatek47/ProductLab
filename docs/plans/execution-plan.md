@@ -101,9 +101,9 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T17,T18,T19,T20,T21 done
+  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T17,T18,T19,T20,T21,T22 done
   class T02,T23 hitl
-  class T16,T22 progress
+  class T16 progress
   class T24,T25 blocked
 ```
 <!-- dag:mermaid:end -->
@@ -198,7 +198,7 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 | [T19](tickets/T19-profile-account.md) | Profile edit and account delete | 001/US4, 001/US5 | AFK | T05 | T22 | 2 | W2-A | Done |
 | [T20](tickets/T20-language-notes-switch.md) | Conversation language and live notes switch | 003/US3, 005/US4 | AFK | T08, T09 | T25 | 3 | W3-A | Done |
 | [T21](tickets/T21-cache.md) | Cache for modes and task lists | 002/US1, 002/US2 | AFK | T09, T10, T18 | T25 | 5 | W5-A | Done |
-| [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | In Progress |
+| [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Done |
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
 | [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | Blocked |
 | [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Blocked |
