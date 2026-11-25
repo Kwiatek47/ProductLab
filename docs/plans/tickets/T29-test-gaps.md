@@ -2,7 +2,7 @@
 id: T29
 title: Missing tests and the harness coverage threshold
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 7
 group: W7-A
