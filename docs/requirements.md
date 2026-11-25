@@ -43,4 +43,4 @@ Values marked "(proposed)" were proposed on 2026-11-23 and are not yet confirmed
 | NFR14 | Maintainability | TypeScript `strict`, no `any`. Lint, typecheck and tests run in CI on every change. |
 | NFR15 | Testing | Test coverage of the harness code (board translator, interview plan) at least 80% (proposed). |
 | NFR16 | Deployment | The whole app runs in Docker and starts with one `docker compose up`. Images are pushed to GitHub Container Registry. |
-| NFR17 | Cost | AI cost per session under 0.10 USD (proposed). |
+| NFR17 | Cost | OpenAI cost per session (interviewer and evaluator calls) under 0.10 USD. The ElevenLabs voice cost is not counted (decided by the author on 2026-11-25 after the T24 trial). |

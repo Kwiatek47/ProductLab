@@ -33,7 +33,7 @@ The interviewer and the evaluator work well with the chosen models before the fi
 ## Acceptance criteria
 
 - [x] H1: A table of the 10 sessions with time to first reply, cost, failures and the author's fairness note, saved in the Handoff section.
-- [ ] H2: NFR2 and NFR17 are met, or the author accepts the measured values and `docs/requirements.md` is updated.
+- [x] H2: NFR2 and NFR17 are met, or the author accepts the measured values and `docs/requirements.md` is updated.
 - [ ] H3: The author confirms that the interviewer does not sound scripted in at least 8 of 10 sessions.
 - [ ] `006/A7` (moved from T15 on 2026-11-24): Manual with real ElevenLabs keys: full voice exchange in Polish, button locks.
 - [x] `006/A8` (moved from T15 on 2026-11-24): Manual with real ElevenLabs keys: under 8 s from end of recording to agent audio in 8 of 10 tries.
@@ -79,7 +79,7 @@ Full multi-phase sessions with real models. Voice is checked in T15.
 
 - Fairness note: waits for the author. The scripted answers are short and never answer the follow-up questions, so middle and low scores are expected. Sessions 3 and 10 got their lowest scores because the "voice answers" were the agent's own questions.
 - NFR2 (first agent text reply after a user message, p95 under 5 s): 58 replies, p50 3.2 s, p95 5.8 s, max 9.2 s. Not met for 5 s; the author then set the target to 6 s, which it meets. The time is the model call (interviewer call p95 5.3 to 5.9 s, mean 3.0 to 3.7 s, about 300 output tokens with notes), measured with 3 to 10 sessions at once.
-- NFR17 (AI cost under 0.10 USD per session): OpenAI alone is met: 0.008 to 0.011 USD for a 15-minute mode, 0.021 to 0.025 USD for 25 minutes of Product Decomposition, about 0.04 USD projected for the full 45 minutes. With the agent voice on for every message, text to speech dominates: 0.04 to 0.06 USD for 15-minute modes, 0.13 to 0.15 USD for 25 minutes of Product Decomposition. Voice does not meet the limit in long sessions at this price.
+- NFR17 (AI cost under 0.10 USD per session): OpenAI alone is met: 0.008 to 0.011 USD for a 15-minute mode, 0.021 to 0.025 USD for 25 minutes of Product Decomposition, about 0.04 USD projected for the full 45 minutes. With the agent voice on for every message, text to speech dominates: 0.04 to 0.06 USD for 15-minute modes, 0.13 to 0.15 USD for 25 minutes of Product Decomposition. Voice does not meet the limit in long sessions at this price. On 2026-11-25 the author decided that NFR17 counts only OpenAI, so it is met.
 - NFR6: 1 answer in 177 interviewer calls broke the schema and the retry fixed it. 0 fallbacks. 0 evaluation failures (13 evaluations, 5 to 11 s each).
 - `006/A8` (NFR3): 14 of 14 voice tries under 8 s from the end of the recording to the start of the agent audio (3.5 to 7.5 s).
 - `006/A7`: checked in the real app with the real keys: after "Zaczynamy", "Mów" is locked while the agent thinks and while "Agent mówi" plays, and unlocked after it. Between the text and its audio "Mów" is unlocked for about 0.4 s (known from T15). Speaking into a real microphone in Polish was not done: it needs the author.
@@ -99,7 +99,7 @@ Full multi-phase sessions with real models. Voice is checked in T15.
 
 ### Open issues (the author decides)
 - H2, NFR2: decided on 2026-11-25. The author accepted about 6 s; `docs/requirements.md` now says p95 under 6 s, which the measured 5.8 s meets.
-- H2: NFR17 with voice: accept, or count only OpenAI, or speak only some messages.
+- H2, NFR17: decided on 2026-11-25. NFR17 counts only the OpenAI cost, which is met. The voice cost is not counted.
 - H3: whether the interviewer sounds scripted in at least 8 of 10 sessions. The transcripts are in the trial output, not in the repository.
 - The fairness note for H1.
 - `006/A7` with a real microphone in Polish.

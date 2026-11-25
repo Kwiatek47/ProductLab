@@ -84,7 +84,7 @@ User stories: every story of every spec has at least one passing criterion. 003/
 
 ### Measurements
 - `008/A10` (NFR1): 50 COMPLETED sessions of one user, 100 requests per endpoint through nginx in Docker: history p95 5.0 ms, progress p95 2.0 ms, available tasks p95 1.5 ms, the first (cold) call at most 14 ms. Passes.
-- NFR2 and NFR17: see the T24 handoff (NFR2 p95 5.8 s, not met; NFR17 met for OpenAI, not for voice in long sessions).
+- NFR2 and NFR17: see the T24 handoff (NFR2 p95 5.8 s, met after the author set the target to 6 s; NFR17 met, because it counts only OpenAI since 2026-11-25).
 - NFR12: phone flows at 375 px (above).
 - NFR14: strict TypeScript, lint, typecheck and tests run in CI.
 - NFR15: harness coverage 100% lines, 94% and 100% branches, enforced in CI by T29.
