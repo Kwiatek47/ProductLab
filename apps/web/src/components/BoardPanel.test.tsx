@@ -108,6 +108,45 @@ describe('BoardPanel', () => {
     expect(sent[1]?.nodes.map((node) => node.position.x)).toEqual([40, 240, 440]);
   });
 
+  it('syncRef sends the unsent changes at once and resolves after the acknowledgement, also after a send in flight', async () => {
+    const syncRef: { current?: () => Promise<void> } = {};
+    let acknowledge: () => void = () => {};
+    send = vi.fn((update: BoardUpdate) => {
+      sent.push(update);
+      if (sent.length > 1) return Promise.resolve({ phaseId: update.phaseId, version: update.version });
+      return new Promise((resolve) => {
+        acknowledge = () => resolve({ phaseId: update.phaseId, version: update.version });
+      });
+    });
+    render(
+      <BoardPanel
+        phase={{ id: 'phase-1', key: 'system_design', name: 'Projekt systemu', board: emptyBoard, boardVersion: 0 }}
+        readOnly={false}
+        send={send}
+        reload={reload}
+        syncRef={syncRef}
+      />,
+    );
+
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Klient' }));
+    await passSyncDelay();
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Serwis' }));
+    let synced = false;
+    await act(async () => {
+      const sync = syncRef.current?.().then(() => {
+        synced = true;
+      });
+      acknowledge();
+      await sync;
+    });
+
+    expect(synced).toBe(true);
+    expect(sent.map((update) => [update.version, update.nodes.map((node) => node.type)])).toEqual([
+      [1, ['client']],
+      [2, ['client', 'service']],
+    ]);
+  });
+
   it('shows the selected node with "Edytuj" and "Usuń", and edits its text', async () => {
     renderBoard(twoNodes, 1);
     fireEvent.click(screen.getByText('API'));
@@ -250,5 +289,119 @@ describe('BoardPanel', () => {
 
     expect(sent[0]?.nodes.map((node) => node.id)).toEqual(['n1']);
     expect(sent[0]?.edges).toEqual([]);
+  });
+});
+
+describe('BoardPanel palettes of Product sense and UI (spec 004/R2, A9)', () => {
+  function renderPhase(key: string, name: string, board = emptyBoard) {
+    render(
+      <BoardPanel phase={{ id: 'phase-2', key, name, board, boardVersion: 0 }} readOnly={false} send={send} reload={reload} />,
+    );
+  }
+
+  const screenBoard: Board = {
+    nodes: [
+      {
+        id: 's1',
+        type: 'screen',
+        position: { x: 40, y: 40 },
+        data: { title: 'Mapa sal', blocks: [{ kind: 'map', text: 'Mapa piętra' }] },
+      },
+    ],
+    edges: [],
+  };
+
+  it('shows the Product sense palette and adds a card with a text', async () => {
+    renderPhase('product_sense', 'Product sense');
+
+    expect(within(palette()).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Użytkownik',
+      'Problem',
+      'Cel',
+      'Metryka',
+      'Funkcja',
+    ]);
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Metryka' }));
+    await passSyncDelay();
+
+    expect(sent[0]?.nodes).toEqual([
+      { id: expect.any(String) as string, type: 'metric', position: { x: 40, y: 40 }, data: { text: 'Metryka' } },
+    ]);
+  });
+
+  it('adds a screen with a title and no blocks; "Blok" works only with a selected screen', async () => {
+    renderPhase('ui', 'Projekt interfejsu');
+    const block = within(palette()).getByRole('button', { name: 'Blok' });
+    expect(block).toBeDisabled();
+
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Ekran' }));
+    await passSyncDelay();
+
+    expect(sent[0]?.nodes).toEqual([
+      { id: expect.any(String) as string, type: 'screen', position: { x: 40, y: 40 }, data: { title: 'Ekran', blocks: [] } },
+    ]);
+    expect(within(palette()).getByRole('button', { name: 'Blok' })).toBeEnabled();
+  });
+
+  it('shows the title and the blocks inside a screen', () => {
+    renderPhase('ui', 'Projekt interfejsu', screenBoard);
+
+    const node = screen.getByText('Mapa sal').closest('.react-flow__node');
+    expect(node).not.toBeNull();
+    // React Flow hides nodes in jsdom until they are measured, so the list is found by its label attribute.
+    expect(node?.querySelector('ol[aria-label="Bloki"]')).toHaveTextContent('MapaMapa piętra');
+  });
+
+  it('adds a block of the chosen kind to the selected screen, after the other blocks', async () => {
+    renderPhase('ui', 'Projekt interfejsu', screenBoard);
+    fireEvent.click(screen.getByText('Mapa sal'));
+
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Blok' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Przycisk' }));
+    await passSyncDelay();
+
+    expect(sent[0]?.nodes[0]?.data).toEqual({
+      title: 'Mapa sal',
+      blocks: [
+        { kind: 'map', text: 'Mapa piętra' },
+        { kind: 'button', text: 'Przycisk' },
+      ],
+    });
+  });
+
+  it('allows at most 8 blocks in a screen', () => {
+    const full: Board = {
+      nodes: [
+        {
+          id: 's1',
+          type: 'screen',
+          position: { x: 40, y: 40 },
+          data: { title: 'Pełny', blocks: Array.from({ length: 8 }, () => ({ kind: 'text' as const, text: 'x' })) },
+        },
+      ],
+      edges: [],
+    };
+    renderPhase('ui', 'Projekt interfejsu', full);
+    fireEvent.click(screen.getByText('Pełny'));
+
+    expect(within(palette()).getByRole('button', { name: 'Blok' })).toBeDisabled();
+  });
+
+  it('edits the screen title, and edits and deletes a block', async () => {
+    renderPhase('ui', 'Projekt interfejsu', screenBoard);
+    fireEvent.doubleClick(screen.getByText('Mapa sal'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tytuł ekranu' }), { target: { value: 'Rezerwacja' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zapisz' }));
+
+    const selection = screen.getByRole('region', { name: 'Zaznaczono' });
+    fireEvent.click(within(selection).getByRole('button', { name: 'Edytuj blok 1' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tekst bloku' }), { target: { value: 'Mapa budynku' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Zapisz' }));
+    await passSyncDelay();
+    expect(sent[0]?.nodes[0]?.data).toEqual({ title: 'Rezerwacja', blocks: [{ kind: 'map', text: 'Mapa budynku' }] });
+
+    fireEvent.click(within(screen.getByRole('region', { name: 'Zaznaczono' })).getByRole('button', { name: 'Usuń blok 1' }));
+    await passSyncDelay();
+    expect(sent[1]?.nodes[0]?.data).toEqual({ title: 'Rezerwacja', blocks: [] });
   });
 });

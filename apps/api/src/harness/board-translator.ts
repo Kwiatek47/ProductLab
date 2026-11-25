@@ -1,4 +1,4 @@
-import type { Board, BoardEdge, BoardNode } from '../sessions/board';
+import { type Board, type BoardEdge, type BoardNode, nodeText, SCREEN_TYPE, type ScreenBlock } from '../sessions/board';
 
 /**
  * Board translator (spec 005/R5, architecture.md "Agent harness"): turns a
@@ -38,10 +38,17 @@ export function describeBoardContent(board: Board): string {
   const unconnected = board.nodes.filter((node) => !connected.has(node.id)).map((node) => names.get(node.id));
   const unconnectedText = unconnected.length === 0 ? [] : [`Unconnected elements: ${unconnected.join(', ')}`];
 
+  const screens = board.nodes.filter((node) => node.type === SCREEN_TYPE);
+  const screenText =
+    screens.length === 0
+      ? []
+      : ['Screens and their blocks:', ...screens.map((node) => `- ${names.get(node.id)}: ${blocksText(node.data.blocks)}`)];
+
   return [
     `Board (${board.nodes.length} elements, ${board.edges.length} connections):`,
     'Elements by type:',
     ...elements,
+    ...screenText,
     ...connections,
     ...unconnectedText,
   ].join('\n');
@@ -64,9 +71,15 @@ export function boardChanges(board: Board, previous: Board): string[] {
     .map((node) => `removed ${node.type} ${previousNames.get(node.id)}`);
   const renamed = board.nodes.flatMap((node) => {
     const before = previousNodes.get(node.id);
-    return before && cleanText(before.data.text) !== cleanText(node.data.text)
+    return before && cleanText(nodeText(before)) !== cleanText(nodeText(node))
       ? [`changed text of ${node.type} ${previousNames.get(node.id)} to ${names.get(node.id)}`]
       : [];
+  });
+  const reblocked = board.nodes.flatMap((node) => {
+    const before = previousNodes.get(node.id);
+    if (!before || node.type !== SCREEN_TYPE) return [];
+    const blocks = blocksText(node.data.blocks);
+    return blocksText(before.data.blocks) === blocks ? [] : [`changed blocks of screen ${names.get(node.id)} to: ${blocks}`];
   });
   const addedEdges = board.edges
     .filter((edge) => !previousEdges.has(edge.id))
@@ -80,7 +93,7 @@ export function boardChanges(board: Board, previous: Board): string[] {
     const route = `${names.get(edge.source)} -> ${names.get(edge.target)}`;
     return [`changed label of connection ${route} from ${labelText(before)} to ${labelText(edge)}`];
   });
-  return [...added, ...removed, ...renamed, ...addedEdges, ...removedEdges, ...relabelled];
+  return [...added, ...removed, ...renamed, ...reblocked, ...addedEdges, ...removedEdges, ...relabelled];
 }
 
 /** The quoted text of each node, or its type when it has no text. */
@@ -89,8 +102,19 @@ function namesOf(board: Board): Map<string, string> {
 }
 
 function nodeName(node: BoardNode): string {
-  const text = cleanText(node.data.text);
+  const text = cleanText(nodeText(node));
   return text ? JSON.stringify(text) : `(${node.type} without text)`;
+}
+
+/** The blocks of a screen in order: kind and quoted text, or the kind alone. */
+function blocksText(blocks: readonly ScreenBlock[] | undefined): string {
+  if (!blocks || blocks.length === 0) return 'no blocks';
+  return blocks
+    .map((block) => {
+      const text = cleanText(block.text);
+      return text ? `${block.kind} ${JSON.stringify(text)}` : block.kind;
+    })
+    .join(', ');
 }
 
 function connectionText(edge: BoardEdge, names: Map<string, string>): string {

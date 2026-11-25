@@ -1,5 +1,6 @@
 import { PhaseDefinition } from '../catalog/definitions';
 import { LlmRequest } from '../llm/llm.client';
+import { describeBoardContent } from './board-translator';
 import { INTERVIEWER_ANSWER_SCHEMA, NOTE_MAX_LENGTH } from './interviewer';
 import { TurnData } from './interview-sessions';
 
@@ -8,8 +9,8 @@ const languageNames = { PL: 'Polish', EN: 'English' } as const;
 /**
  * The context of one interviewer turn (spec 005/R8): phase definition, task
  * with hidden notes, current board as text with its changes (board
- * translator), conversation so far, plan hint, level and language.
- * T14 adds the boards of earlier phases.
+ * translator), boards of earlier phases as text, conversation so far, plan
+ * hint, level and language.
  */
 export function buildInterviewerRequest(
   turn: TurnData,
@@ -61,7 +62,7 @@ export function buildInterviewerRequest(
       { role: 'system', content: system },
       {
         role: 'user',
-        content: `Current board of the candidate:\n${boardText}\n\nConversation so far:\n${conversation}\n\nHint for this turn: ${hint}`,
+        content: `${earlierBoardsText(turn)}Current board of the candidate:\n${boardText}\n\nConversation so far:\n${conversation}\n\nHint for this turn: ${hint}`,
       },
     ],
   };
@@ -74,4 +75,11 @@ function releasedRequirementsLine(turn: TurnData): string[] {
   return released.length > 0
     ? ['New requirements already given to the candidate:', ...released.map((requirement) => `- ${requirement.text}`)]
     : [];
+}
+
+/** Final boards of the earlier phases, without changes (spec 005/R8). Empty in the first phase. */
+function earlierBoardsText(turn: TurnData): string {
+  if (turn.earlierBoards.length === 0) return '';
+  const boards = turn.earlierBoards.map(({ phaseName, board }) => `Phase ${phaseName}:\n${describeBoardContent(board)}`);
+  return `Boards of earlier phases:\n${boards.join('\n\n')}\n\n`;
 }

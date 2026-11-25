@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `GET /api/sessions/:id`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, `GET /api/progress`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output` and `voice:recording` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new` and `observation:new`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `GET /api/sessions/:id`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, `GET /api/progress`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output`, `voice:recording` and `phase:respond` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new`, `observation:new`, `phase:proposed` and `phase:changed`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -89,7 +89,7 @@ Bodies:
 
 ```json
 {
-  "definitionVersion": "2026-11-24.1",
+  "definitionVersion": "2026-11-24.2",
   "modes": [
     {
       "key": "SYSTEM_DESIGN",
@@ -257,18 +257,18 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 | `voice:send` | `{ audio, mimeType, durationMs }` | Recording from the talk button. The server converts it to text. See "Voice". |
 | `voice:output` | `{ enabled }` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. The acknowledgement data is `{ enabled }`. |
 | `voice:recording` | `{ active }` (true or false) | The user pressed (`true`) or released without sending (`false`) the talk button. While the user records, the agent takes no own-initiative turn. |
-| `phase:respond` | `accept` (true or false) | Answer to a phase change proposal |
+| `phase:respond` | `{ accept }` (true or false) | Answer to the waiting phase change proposal. Only allowed in `IN_PROGRESS` with a waiting proposal, else `INVALID_STATE`. The acknowledgement data is the full state after the answer. See "Phases". |
 | `session:end` | none (a payload with fields gives `VALIDATION_FAILED`) | The user ends the session. Only allowed in `IN_PROGRESS`. The acknowledgement data is the full state after the end: status `EVALUATING`, or `ABANDONED` when the session has no user message and no board element. |
 
 The server detects silence and timers itself. The client does not send them.
 
-`session:start`, `message:send`, `board:update`, `session:end` and the `voice:*` events need an earlier `session:join` on the same connection, else `INVALID_STATE`.
+`session:start`, `message:send`, `board:update`, `session:end`, `phase:respond` and the `voice:*` events need an earlier `session:join` on the same connection, else `INVALID_STATE`.
 
 The session ends on `session:end` or when `deadlineAt` passes (spec 005/R15 to R17). The live boards are saved to PostgreSQL first. Both send `session:status` to every connection of the session. A running agent answer is then dropped.
 
 `board:update` (spec 004):
-- A node is `{ id, type, position: { x, y }, data: { text } }`. `type` is an element type of the phase palette (product.md, "Boards"). An edge is `{ id, source, target, label? }`. Other fields are rejected.
-- Limits: at most 100 nodes and 200 edges, ids of 1 to 100 characters, `text` and `label` of at most 200 characters, `version` an integer from 1. Node ids and edge ids are unique, and an edge joins two nodes of the board. A broken rule gives `VALIDATION_FAILED` and the board does not change.
+- A node is `{ id, type, position: { x, y }, data }`. `type` is an element type of the phase palette (product.md, "Boards"). For every type except `screen`, `data` is `{ text }`. For `screen` (UI phase), `data` is `{ title, blocks }`, where `blocks` is an ordered list of `{ kind, text }` and `kind` is `map`, `legend`, `button`, `text` or `list`. A card with `title` or `blocks`, or a screen with `text`, gives `VALIDATION_FAILED`. An edge is `{ id, source, target, label? }`. Other fields are rejected.
+- Limits: at most 100 nodes and 200 edges, at most 8 blocks per screen, ids of 1 to 100 characters, `text`, `title` and `label` of at most 200 characters, `version` an integer from 1. Node ids and edge ids are unique, and an edge joins two nodes of the board. A broken rule gives `VALIDATION_FAILED` and the board does not change.
 - The server accepts only the stored version plus 1. Any other version gives `STALE_BOARD_VERSION`; the client then joins again and takes the board from the state.
 - Only the current phase of an `IN_PROGRESS` session can change. Otherwise the answer is `INVALID_STATE`.
 - The server keeps the board in Redis and saves it to PostgreSQL 30 seconds after the first unsaved change. A change that is more than a move makes the agent take a turn 10 seconds after the last change (spec 005/R7). The server does not send the board to other connections.
@@ -282,7 +282,15 @@ Voice (spec 006):
 - Without an ElevenLabs key on the server, `voiceAvailable` in the full state is `false`, `voice:send` gives `VOICE_FAILED` with message `Voice is not configured on the server`, and no `agent:audio` is sent.
 - `voice:output` is allowed only in `IN_PROGRESS`. The value lives in the live session state in Redis (key `live-session:<id>:voice-output`), so a new `session:join` returns it. A new session starts with the voice on. The session end and account delete remove the key.
 
-Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (null until T14), `agentThinking`, `voiceOutput` (the speaker switch, spec 006/R8) and `voiceAvailable` (false when the server has no voice provider). The acknowledgements of `session:start` and `session:end` have the same voice fields.
+Phases (spec 005/R7, R13, R14):
+- A mode with more than one phase (Product Decomposition) moves through its phases in order. The last phase never gets a proposal.
+- The server proposes the next phase in the first agent turn after the phase time is up (the phase timer starts such a turn), or when the interviewer sets `requestPhaseChange`. It stores the proposal and sends `phase:proposed` after the agent message. Only one proposal waits at a time.
+- `phase:respond` with `accept: true` saves the live boards to PostgreSQL, ends the phase (`DONE`, `endedAt`), starts the next one (`ACTIVE`, `startedAt`, `endsAt` = now plus its limit, at most the session deadline) and sends `phase:changed`. A running agent answer of the old phase is dropped. Then the agent introduces the new phase with a message.
+- `phase:respond` with `accept: false` removes the proposal. The next proposal comes at the earliest 3 minutes later. When the phase time is up, the phase timer proposes again after these 3 minutes.
+- The proposal lives in Redis (`live-session:<id>:phase-proposal`, and `live-session:<id>:next-proposal-at` for the 3 minute pause). The session end and the account delete remove both keys.
+- Silence: 60 seconds without a user message, a board change (more than a move) or an accepted phase change starts an agent turn. Then the agent waits for the next user activity. Own turns (board change, silence, phase timer) are at least 20 seconds apart and never run while the user records.
+
+Full session state (spec 005/R1): the session summary of `POST /api/sessions`, plus `startedAt`, `deadlineAt`, `endedAt` (ISO times or null), phases with `board` (`{ nodes, edges }` as in `board:update`, the newest version from Redis), `boardVersion`, `startedAt`, `endsAt`, `endedAt`, `messages` (as in `message:new`, oldest first), `requirements` (released only, as in `requirement:new`, oldest first), `observations` (as in `observation:new`, oldest first), `pendingPhaseProposal` (`{ nextPhase }` as in `phase:proposed` while a proposal waits, else null), `agentThinking`, `voiceOutput` (the speaker switch, spec 006/R8) and `voiceAvailable` (false when the server has no voice provider). The acknowledgements of `session:start` and `session:end` have the same voice fields.
 
 ### Server to client
 
@@ -294,8 +302,8 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `agent:audio` | `messageId`, `audio` (binary), `mimeType` (`audio/mpeg`) | Agent voice of the message `messageId`, sent after its `message:new` when the speaker switch is on. No audio is made while the user records, and none if text to speech fails. The text always stays. |
 | `observation:new` | `id`, `phaseId`, `criterion` (criterion key of the phase), `criterionName` (Polish name), `sentiment` (`POSITIVE` or `NEGATIVE`), `text` (up to 120 characters), `createdAt` | Live note for the panel. Sent only when the session has live notes on. |
 | `requirement:new` | `id`, `text`, `phaseId` (phase in which it was released), `releasedAt` (ISO time) | New requirement for the list next to the board |
-| `phase:proposed` | `nextPhase` | The agent proposes the next phase |
-| `phase:changed` | `phase`, `endsAt` | New phase and its time limit |
+| `phase:proposed` | `nextPhase`: `{ id, key, name }` | The agent proposes the next phase. See "Phases". |
+| `phase:changed` | `phase` (a phase of the full state: the new `ACTIVE` phase with its empty board), `endsAt` (ISO time) | The next phase started. The phase before it is now `DONE`. |
 | `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends (`secondsLeft` is 300). Sent once. It is not sent again after a restart inside the last 5 minutes: the client also shows the warning from `deadlineAt`. |
 | `session:status` | `status` | Status change: `EVALUATING` or `ABANDONED` at the end, then `COMPLETED` or `EVALUATION_FAILED` when the evaluation finishes |
 | `error` | `code`, `message` | Error not linked to a specific client event |

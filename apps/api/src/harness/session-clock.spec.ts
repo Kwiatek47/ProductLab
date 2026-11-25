@@ -4,10 +4,11 @@ import type { SessionStatus } from '../generated/prisma/client';
 import { deferred, FakeLlmClient, interviewerReply } from '../llm/fake-llm.client';
 import { EMPTY_BOARD } from '../sessions/board';
 import type { ObservationView, RequirementView } from '../sessions/requirement-views';
-import type { MessageView } from '../sessions/session-views';
+import type { MessageView, PhaseState } from '../sessions/session-views';
+import type { StartedPhase } from '../sessions/sessions.service';
 import { EvaluationStarter } from './evaluation-starter';
 import { HarnessService } from './harness.service';
-import { InterviewSessions, TurnData } from './interview-sessions';
+import { InterviewSessions, PhaseView, TurnData } from './interview-sessions';
 import { SessionClock } from './session-clock';
 import { LiveDeadline, SessionLifecycle } from './session-lifecycle';
 
@@ -20,11 +21,18 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
   endStatus: 'EVALUATING' | 'ABANDONED' = 'EVALUATING';
   endCalls = 0;
   saved: string[] = [];
+  /** The phase after the current one; undefined in the last phase. */
+  nextPhase: PhaseView | undefined;
+  phaseEndsAt: number;
+  proposals: string[] = [];
+  phaseChanges = 0;
 
   constructor(
     readonly sessionId: string,
     readonly deadlineAt: number,
-  ) {}
+  ) {
+    this.phaseEndsAt = deadlineAt;
+  }
 
   loadTurn(sessionId: string): Promise<TurnData | undefined> {
     if (sessionId !== this.sessionId || this.status !== 'IN_PROGRESS') return Promise.resolve(undefined);
@@ -37,12 +45,17 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
       task: { title: 'Skracacz linków', text: 'Zaprojektuj skracacz.', expectedTopics: [] },
       phase: { id: 'p1', key: 'system_design' },
       startedAt: this.deadlineAt - 15 * MINUTE,
-      phaseEndsAt: this.deadlineAt,
+      phaseEndsAt: this.phaseEndsAt,
       deadlineAt: this.deadlineAt,
       requirements: [],
       coveredTopics: [],
       board: EMPTY_BOARD,
       messages: [],
+      nextPhase: this.nextPhase,
+      pendingPhaseProposal: this.proposals.length > 0,
+      nextProposalAt: 0,
+      earlierBoards: [],
+      awaitsPhaseIntro: false,
     });
   }
 
@@ -63,6 +76,33 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
     return Promise.resolve();
   }
 
+  proposePhase(_sessionId: string, nextPhaseId: string): Promise<boolean> {
+    this.proposals.push(nextPhaseId);
+    return Promise.resolve(true);
+  }
+
+  startNextPhase(sessionId: string): Promise<StartedPhase | undefined> {
+    if (sessionId !== this.sessionId || this.status !== 'IN_PROGRESS' || !this.nextPhase) return Promise.resolve(undefined);
+    this.phaseChanges += 1;
+    const endsAt = new Date(this.deadlineAt).toISOString();
+    const phase: PhaseState = {
+      id: this.nextPhase.id,
+      order: 1,
+      key: this.nextPhase.key,
+      name: this.nextPhase.name,
+      timeLimitSeconds: 900,
+      status: 'ACTIVE',
+      board: EMPTY_BOARD,
+      boardVersion: 0,
+      startedAt: new Date(this.deadlineAt - 15 * MINUTE).toISOString(),
+      endsAt,
+      endedAt: null,
+    };
+    this.nextPhase = undefined;
+    this.phaseEndsAt = this.deadlineAt;
+    return Promise.resolve({ phase, hasNextPhase: false });
+  }
+
   endSession(sessionId: string): Promise<SessionStatus | undefined> {
     this.endCalls += 1;
     if (sessionId !== this.sessionId || this.status !== 'IN_PROGRESS') return Promise.resolve(undefined);
@@ -72,7 +112,8 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
 
   liveDeadlines(): Promise<LiveDeadline[]> {
     if (this.status !== 'IN_PROGRESS') return Promise.resolve([]);
-    return Promise.resolve([{ sessionId: this.sessionId, deadlineAt: this.deadlineAt }]);
+    const phaseTimer = this.nextPhase ? { phaseEndsAt: this.phaseEndsAt } : {};
+    return Promise.resolve([{ sessionId: this.sessionId, deadlineAt: this.deadlineAt, ...phaseTimer }]);
   }
 }
 
@@ -224,11 +265,89 @@ describe('SessionClock', () => {
       expect(session.status).toBe('EVALUATING');
     });
 
+    it('rebuilds the phase timer of a phase that has a next one', async () => {
+      session.nextPhase = { id: 'p2', key: 'ui', name: 'Projekt interfejsu' };
+      session.phaseEndsAt = clock.now() + 5 * MINUTE;
+      await sessionClock.onApplicationBootstrap();
+
+      clock.advance(5 * MINUTE);
+      await settle();
+
+      expect(eventTypes()).toContain('phase:proposed');
+      expect(session.proposals).toEqual(['p2']);
+    });
+
     it('sends no late warning when the restart is inside the last 5 minutes', async () => {
       clock.advance(12 * MINUTE);
 
       await sessionClock.onApplicationBootstrap();
       clock.advance(2 * MINUTE);
+
+      expect(events).toEqual([]);
+    });
+  });
+
+  describe('phase change (spec 005/R14)', () => {
+    beforeEach(() => {
+      session.nextPhase = { id: 'p2', key: 'ui', name: 'Projekt interfejsu' };
+      session.phaseEndsAt = clock.now() + 5 * MINUTE;
+    });
+
+    it('track starts the phase timer, which proposes the next phase', async () => {
+      sessionClock.track('s1', session.deadlineAt, session.phaseEndsAt);
+
+      clock.advance(5 * MINUTE);
+      await settle();
+
+      expect(events.filter((event) => event.type === 'phase:proposed')).toEqual([
+        { type: 'phase:proposed', payload: { nextPhase: { id: 'p2', key: 'ui', name: 'Projekt interfejsu' } } },
+      ]);
+    });
+
+    it('changePhase starts the next phase, emits phase:changed, and the agent asks about the new phase', async () => {
+      sessionClock.track('s1', session.deadlineAt, session.phaseEndsAt);
+      llm.reply(interviewerReply('Teraz ekrany.'));
+
+      expect(await sessionClock.changePhase('s1')).toBe(true);
+      await settle();
+
+      const changed = events.find((event) => event.type === 'phase:changed');
+      expect(changed?.payload).toMatchObject({ phase: { id: 'p2', status: 'ACTIVE' }, endsAt: new Date(session.deadlineAt).toISOString() });
+      expect(eventTypes().indexOf('phase:changed')).toBeLessThan(eventTypes().indexOf('message:new'));
+      expect(session.saved).toEqual(['Teraz ekrany.']);
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('A new phase starts now');
+    });
+
+    it('cancels the phase timer of the old phase when the new one is the last', async () => {
+      sessionClock.track('s1', session.deadlineAt, session.phaseEndsAt);
+      await sessionClock.changePhase('s1');
+      await settle();
+      const calls = llm.requests.length;
+
+      clock.advance(5 * MINUTE);
+      await settle();
+
+      expect(eventTypes()).not.toContain('phase:proposed');
+      // Only the silence turn a minute after the phase start.
+      expect(llm.requests.length).toBe(calls + 1);
+    });
+
+    it('keeps the phase timer when a user end fails', async () => {
+      session.endSession = () => Promise.reject(new Error('database down'));
+      sessionClock.track('s1', session.deadlineAt, session.phaseEndsAt);
+
+      await expect(sessionClock.end('s1')).rejects.toThrow('database down');
+      clock.advance(5 * MINUTE);
+      await settle();
+
+      expect(eventTypes()).toContain('phase:proposed');
+    });
+
+    it('returns false and emits nothing when there is no next phase', async () => {
+      session.nextPhase = undefined;
+
+      expect(await sessionClock.changePhase('s1')).toBe(false);
+      await settle();
 
       expect(events).toEqual([]);
     });
