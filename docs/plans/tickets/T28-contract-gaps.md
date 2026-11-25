@@ -2,7 +2,7 @@
 id: T28
 title: API contract gaps and outdated architecture text
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 7
 group: W7-A

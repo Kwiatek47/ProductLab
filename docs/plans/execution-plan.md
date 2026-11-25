@@ -107,9 +107,9 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T26,T29 done
+  class T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22,T26,T28,T29 done
   class T23,T24 hitl
-  class T25,T27,T28 ready
+  class T25,T27 ready
 ```
 <!-- dag:mermaid:end -->
 
@@ -211,6 +211,6 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 | [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Ready |
 | [T26](tickets/T26-board-fixes.md) | Board - keep the last change on reload, place new elements apart | 004/US1, 004/US2 | AFK | - | - | 7 | W7-A | Done |
 | [T27](tickets/T27-session-screen-fixes.md) | Session screens - ended notes text, phone scroll, logout errors, end state header | 005/US4, 008/US2 | AFK | - | - | 7 | W7-A | Ready |
-| [T28](tickets/T28-contract-gaps.md) | API contract gaps and outdated architecture text | - | AFK | - | - | 7 | W7-A | Ready |
+| [T28](tickets/T28-contract-gaps.md) | API contract gaps and outdated architecture text | - | AFK | - | - | 7 | W7-A | Done |
 | [T29](tickets/T29-test-gaps.md) | Missing tests and the harness coverage threshold | - | AFK | - | - | 7 | W7-A | Done |
 <!-- dag:table:end -->
