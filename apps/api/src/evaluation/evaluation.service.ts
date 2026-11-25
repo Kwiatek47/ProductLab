@@ -90,12 +90,25 @@ export class EvaluationService extends EvaluationStarter implements OnApplicatio
   }
 
   /**
+   * The retry of a failed evaluation (spec 007/R8): EVALUATION_FAILED becomes
+   * EVALUATING, `session:status` tells the open session screens, and a new
+   * evaluation starts in the background. 409 for another status, 404 for
+   * another user's session. The result goes through `saveResult` like the first one.
+   * During a shutdown the session stays EVALUATING and is evaluated at the next start (R10).
+   */
+  async retry(userId: string, sessionId: string): Promise<void> {
+    await this.sessions.retryEvaluation(userId, sessionId);
+    this.bus.publish(sessionId, { type: 'session:status', payload: { status: 'EVALUATING' } });
+    this.start(sessionId);
+  }
+
+  /**
    * Evaluates an EVALUATING session now: one call, one retry (spec 007/R2,
    * R3), then COMPLETED with the result (R5) or EVALUATION_FAILED (R6).
    * Does nothing for any other status, so an ABANDONED session is never
    * evaluated (R9). A session deleted meanwhile keeps no result.
    * An unexpected error also gives EVALUATION_FAILED, so the user is never
-   * left waiting; the retry (T16) can start it again. Never rejects.
+   * left waiting; the retry (`retry`, POST /api/sessions/:id/evaluation) can start it again. Never rejects.
    */
   async evaluate(sessionId: string): Promise<void> {
     let status: SessionStatus | undefined;

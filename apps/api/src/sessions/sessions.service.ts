@@ -19,14 +19,27 @@ import { CreateSessionDto } from './sessions.dto';
 import { LiveSessionState, SessionStateStore } from './session-state.store';
 import {
   MessageView,
+  PhaseState,
   SessionDetails,
   SessionState,
   SessionSummary,
   SessionWithTaskAndPhases,
   toMessageView,
+  toPhaseState,
+  toPhaseView,
   toSessionState,
   toSessionSummary,
 } from './session-views';
+
+/** After a declined proposal, the next one comes at the earliest this much later (spec 005/R14). */
+export const PROPOSAL_PAUSE_MS = 3 * 60_000;
+
+/** The phase that `startNextPhase` started. */
+export interface StartedPhase {
+  phase: PhaseState;
+  /** False when the started phase is the last one: it gets no proposal. */
+  hasNextPhase: boolean;
+}
 
 /** A user has at most one session in these statuses (spec 003/R5). */
 export const ACTIVE_STATUSES = ['CREATED', 'IN_PROGRESS'] as const;
@@ -155,10 +168,13 @@ export class SessionsService {
       const live = boards.get(phase.id);
       return live ? { ...phase, board: live.board as unknown as typeof phase.board, boardVersion: live.version } : phase;
     });
+    const proposed = await this.liveStates.pendingPhase(sessionId);
+    const nextPhase = session.phases.find((phase) => phase.id === proposed);
     return {
       ...toSessionState({ ...session, phases }, await this.messagesOf(sessionId), false),
       requirements: await this.releasedRequirementsOf(sessionId),
       observations: await this.observationsOf(sessionId),
+      pendingPhaseProposal: nextPhase && session.status === 'IN_PROGRESS' ? { nextPhase: toPhaseView(nextPhase) } : null,
     };
   }
 
@@ -266,9 +282,12 @@ export class SessionsService {
    * The switch is on unless the user turned it off in the live state.
    */
   async agentVoice(sessionId: string): Promise<{ enabled: boolean; language: Language } | undefined> {
-    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { language: true } });
+    // The speaker switch is read at once, so a later switch change cannot overtake this read.
+    const [session, enabled] = await Promise.all([
+      this.prisma.session.findUnique({ where: { id: sessionId }, select: { language: true } }),
+      this.liveStates.getVoiceOutput(sessionId),
+    ]);
     if (!session) return undefined;
-    const enabled = await this.liveStates.getVoiceOutput(sessionId);
     return { enabled: enabled ?? true, language: session.language };
   }
 
@@ -301,7 +320,11 @@ export class SessionsService {
     const phase = session.phases.find((candidate) => candidate.id === live.currentPhaseId);
     if (!phase) throw new Error(`Session ${sessionId} has no phase ${live.currentPhaseId}`);
     const messages = await this.messagesOf(sessionId);
-    const board = (await this.boards.boardsOf(sessionId, [phase])).get(phase.id)?.board ?? EMPTY_BOARD;
+    const ordered = [...session.phases].sort((a, b) => a.order - b.order);
+    const earlier = ordered.filter((candidate) => candidate.order < phase.order);
+    const boards = await this.boards.boardsOf(sessionId, [...earlier, phase]);
+    const board = boards.get(phase.id)?.board ?? EMPTY_BOARD;
+    const next = ordered.find((candidate) => candidate.order > phase.order);
     return {
       sessionId,
       status: session.status,
@@ -321,7 +344,105 @@ export class SessionsService {
       coveredTopics: await this.coveredTopics.get(sessionId),
       board,
       messages: messages.map((message) => ({ role: message.role, text: message.text })),
+      nextPhase: next && toPhaseView(next),
+      pendingPhaseProposal: (await this.liveStates.pendingPhase(sessionId)) !== undefined,
+      nextProposalAt: await this.liveStates.nextProposalAt(sessionId),
+      earlierBoards: earlier.map((candidate) => ({
+        phaseName: toPhaseView(candidate).name,
+        board: readableBoard(boards.get(candidate.id)?.board),
+      })),
+      awaitsPhaseIntro:
+        phase.order > 0 && !messages.some((message) => message.sessionPhaseId === phase.id && message.role === 'AGENT'),
     };
+  }
+
+  /** Stores a proposal of the next phase (spec 005/R13). Used by the harness. */
+  async proposePhase(sessionId: string, nextPhaseId: string): Promise<boolean> {
+    if (!(await this.liveStates.proposePhase(sessionId, nextPhaseId))) return false;
+    // The session may have ended or been deleted during the turn: never leave its proposal behind.
+    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { status: true } });
+    if (session?.status === 'IN_PROGRESS') return true;
+    await this.liveStates.takePendingPhase(sessionId);
+    return false;
+  }
+
+  /**
+   * Takes the waiting proposal of an own session in progress, so the phase
+   * can change (spec 005/R14), and returns the proposed phase id. Only one
+   * answer can take it. 404 for another user's session, 409 when the session
+   * is not in progress or no proposal waits.
+   */
+  async acceptPhaseProposal(userId: string, sessionId: string): Promise<string> {
+    await this.languageOfRunning(userId, sessionId);
+    const nextPhaseId = await this.liveStates.takePendingPhase(sessionId);
+    if (!nextPhaseId) throw new ConflictException('No phase change proposal');
+    return nextPhaseId;
+  }
+
+  /**
+   * Declines the waiting proposal (spec 005/R14): the next proposal comes at
+   * the earliest 3 minutes later. Returns when the phase timer should try
+   * again: that time, or the phase end when it is later.
+   */
+  async declinePhaseProposal(userId: string, sessionId: string): Promise<number> {
+    const session = await this.findOwnWithTaskAndPhases(userId, sessionId);
+    if (session.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
+    if (!(await this.liveStates.takePendingPhase(sessionId))) throw new ConflictException('No phase change proposal');
+    const nextProposalAt = this.clock.now() + PROPOSAL_PAUSE_MS;
+    await this.liveStates.saveNextProposalAt(sessionId, nextProposalAt);
+    const live = await this.liveState(session);
+    return Math.max(nextProposalAt, live.phaseEndsAt);
+  }
+
+  /**
+   * Moves a session in progress to its next phase (spec 005/R14, 004/R6):
+   * the live boards are saved first, the current phase ends (DONE), the next
+   * one starts with its own time limit, at most until the session deadline.
+   * Undefined when the session is not in progress or has no next phase.
+   */
+  async startNextPhase(sessionId: string): Promise<StartedPhase | undefined> {
+    await this.boards.saveBoards(sessionId);
+    const now = this.clock.now();
+    // The live state before the change, put back when the transaction fails after it was replaced.
+    let previous: LiveSessionState | undefined;
+    const started = await this.prisma
+      .$transaction(async (tx) => {
+        if ((await lockSession(tx, sessionId)) !== 'IN_PROGRESS') return undefined;
+        const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, include: { phases: true } });
+        const ordered = [...session.phases].sort((a, b) => a.order - b.order);
+        const current = ordered.find((phase) => phase.status === 'ACTIVE');
+        const next = current && ordered.find((phase) => phase.order === current.order + 1);
+        const definition = next && findPhase(next.phaseKey);
+        if (!current?.endsAt || !next || !definition || !session.deadlineAt) return undefined;
+        const deadlineAt = session.deadlineAt.getTime();
+        previous = (await this.liveStates.get(sessionId)) ?? {
+          sessionId,
+          currentPhaseId: current.id,
+          currentPhaseOrder: current.order,
+          phaseEndsAt: current.endsAt.getTime(),
+          deadlineAt,
+        };
+        const endsAt = Math.min(now + definition.timeLimitSeconds * 1000, deadlineAt);
+        await tx.sessionPhase.update({ where: { id: current.id }, data: { status: 'DONE', endedAt: new Date(now) } });
+        const phase = await tx.sessionPhase.update({
+          where: { id: next.id },
+          data: { status: 'ACTIVE', startedAt: new Date(now), endsAt: new Date(endsAt) },
+        });
+        // Still under the row lock: a message that waits for the lock (addUserMessage)
+        // reads the new current phase from the live state after the commit.
+        await this.liveStates.save({ sessionId, currentPhaseId: phase.id, currentPhaseOrder: phase.order, phaseEndsAt: endsAt, deadlineAt });
+        // A new phase starts without a pause after a decline and without a proposal. Inside the
+        // transaction, so a failure here keeps the old phase and the caller can offer the proposal again.
+        await this.liveStates.saveNextProposalAt(sessionId, undefined);
+        await this.liveStates.takePendingPhase(sessionId);
+        return { phase, hasNextPhase: ordered.some((candidate) => candidate.order > next.order) };
+      })
+      .catch(async (error: unknown) => {
+        if (previous) await this.liveStates.save(previous);
+        throw error;
+      });
+    if (!started) return undefined;
+    return { phase: toPhaseState(started.phase), hasNextPhase: started.hasNextPhase };
   }
 
   /** Releases a planned requirement of the session in the phase, now (spec 005/R11). Used by the harness. */
@@ -415,6 +536,21 @@ export class SessionsService {
     };
   }
 
+  /**
+   * Sets an own EVALUATION_FAILED session back to EVALUATING for the retry (spec 007/R8).
+   * One statement, so of two retries at the same time only one wins: the other gets 409.
+   * Another user's session gives 404.
+   */
+  async retryEvaluation(userId: string, sessionId: string): Promise<void> {
+    const { count } = await this.prisma.session.updateMany({
+      where: { id: sessionId, userId, status: 'EVALUATION_FAILED' },
+      data: { status: 'EVALUATING' },
+    });
+    if (count > 0) return;
+    await this.assertOwner(userId, sessionId);
+    throw new ConflictException('Only a failed evaluation can be retried');
+  }
+
   /** Ids of the sessions that wait for their evaluation, for example after a restart (spec 007/R10). */
   async evaluatingSessionIds(): Promise<string[]> {
     const sessions = await this.prisma.session.findMany({ where: { status: 'EVALUATING' }, select: { id: true } });
@@ -425,14 +561,22 @@ export class SessionsService {
   async liveDeadlines(): Promise<LiveDeadline[]> {
     const sessions = await this.prisma.session.findMany({
       where: { status: 'IN_PROGRESS', deadlineAt: { not: null } },
-      select: { id: true, deadlineAt: true },
+      select: { id: true, deadlineAt: true, phases: { select: { order: true, status: true, endsAt: true } } },
     });
     const deadlines: LiveDeadline[] = [];
-    for (const { id, deadlineAt } of sessions) {
+    for (const { id, deadlineAt, phases } of sessions) {
       const live = await this.liveStates.get(id);
       const fallback = deadlineAt?.getTime();
       const at = live?.deadlineAt ?? fallback;
-      if (at !== undefined) deadlines.push({ sessionId: id, deadlineAt: at });
+      if (at === undefined) continue;
+      const active = phases.find((phase) => phase.status === 'ACTIVE');
+      const order = live?.currentPhaseOrder ?? active?.order;
+      const phaseEndsAt = live?.phaseEndsAt ?? active?.endsAt?.getTime();
+      // The last phase gets no proposal, so it needs no phase timer (spec 005/R13).
+      const hasNextPhase = order !== undefined && phases.some((phase) => phase.order > order);
+      deadlines.push(
+        hasNextPhase && phaseEndsAt !== undefined ? { sessionId: id, deadlineAt: at, phaseEndsAt } : { sessionId: id, deadlineAt: at },
+      );
     }
     return deadlines;
   }
@@ -510,14 +654,14 @@ async function lockSession(tx: Prisma.TransactionClient, sessionId: string): Pro
 }
 
 /**
- * A stored board for reading: nodes without a text get an empty text. Every
- * board written through `board:update` is valid; this keeps an older or hand
- * made document from breaking the evaluation.
+ * A stored board for reading: nodes without data get empty data. Every board
+ * written through `board:update` is valid; this keeps an older or hand made
+ * document from breaking the evaluation. The translator reads a missing text as empty.
  */
 function readableBoard(stored: unknown): Board {
   const board = stored as Partial<Board> | null;
   return {
-    nodes: (board?.nodes ?? []).map((node) => ({ ...node, data: { ...node.data, text: node.data?.text ?? '' } })),
+    nodes: (board?.nodes ?? []).map((node) => ({ ...node, data: { ...node.data } })),
     edges: board?.edges ?? [],
   };
 }

@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import type { SessionStatus } from '../generated/prisma/client';
 import type { ObservationView, RequirementView } from '../sessions/requirement-views';
-import type { MessageView } from '../sessions/session-views';
+import type { MessageView, PhaseState } from '../sessions/session-views';
+import type { PhaseView } from '../harness/interview-sessions';
 
 /**
  * Server events of a live session (docs/api.md, "Server to client").
@@ -13,7 +14,9 @@ export type SessionEvent =
   | { type: 'session:status'; payload: { status: SessionStatus } }
   | { type: 'requirement:new'; payload: RequirementView }
   | { type: 'observation:new'; payload: ObservationView }
-  | { type: 'timer:warning'; payload: { secondsLeft: number } };
+  | { type: 'timer:warning'; payload: { secondsLeft: number } }
+  | { type: 'phase:proposed'; payload: { nextPhase: PhaseView } }
+  | { type: 'phase:changed'; payload: { phase: PhaseState; endsAt: string } };
 
 export type SessionEventListener = (sessionId: string, event: SessionEvent) => void;
 

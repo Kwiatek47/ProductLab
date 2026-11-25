@@ -17,7 +17,8 @@ export function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-type Route = () => Response;
+/** A fixed answer, or a promise of one for a request that the test answers later. */
+type Route = () => Response | Promise<Response>;
 
 /**
  * Replaces fetch with fixed answers per "METHOD /path".
@@ -154,4 +155,41 @@ export class FakeSessionSocket implements SessionSocket {
   emitFromServer(event: string, payload?: unknown): void {
     this.handlers.get(event)?.forEach((handler) => handler(payload));
   }
+}
+
+/**
+ * Replaces window.matchMedia with a screen of the given width (jsdom has none).
+ * Understands `(max-width: Npx)` queries. `setWidth` changes the width and
+ * tells the listeners whose query result changed.
+ */
+export function stubScreenWidth(initialWidth: number) {
+  let width = initialWidth;
+  const lists: { query: string; matches: boolean; listeners: Set<() => void> }[] = [];
+  const matches = (query: string) => {
+    const max = /\(max-width:\s*([\d.]+)px\)/.exec(query)?.[1];
+    return max !== undefined && width <= Number(max);
+  };
+  vi.stubGlobal('matchMedia', (query: string) => {
+    const list = { query, matches: matches(query), listeners: new Set<() => void>() };
+    lists.push(list);
+    return {
+      media: query,
+      get matches() {
+        return matches(query);
+      },
+      addEventListener: (_type: 'change', listener: () => void) => list.listeners.add(listener),
+      removeEventListener: (_type: 'change', listener: () => void) => list.listeners.delete(listener),
+    } as unknown as MediaQueryList;
+  });
+  return {
+    setWidth(next: number) {
+      width = next;
+      for (const list of lists) {
+        const now = matches(list.query);
+        if (now === list.matches) continue;
+        list.matches = now;
+        list.listeners.forEach((listener) => listener());
+      }
+    },
+  };
 }

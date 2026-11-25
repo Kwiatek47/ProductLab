@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import { api, type Page, type SessionListItem, type SessionStatus } from '../api';
+import { api, ApiError, type Page, type SessionListItem, type SessionStatus } from '../api';
 import { dateTime, levelLabels, modeLabels, sessionLabel, sessionStatusLabels } from '../labels';
 
 interface HistoryTabProps {
@@ -38,6 +38,9 @@ export function HistoryTab({ active, onQuickStart }: HistoryTabProps) {
   const [refresh, setRefresh] = useState(0);
   /** Grows when a fetch ends, with or without success: the polling timer starts again after each one. */
   const [settled, setSettled] = useState(0);
+  /** Sessions whose "Ponów" request runs: their buttons are blocked, so a double click sends one retry. */
+  const [retrying, setRetrying] = useState<ReadonlySet<string>>(new Set());
+  const [retryFailed, setRetryFailed] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -76,6 +79,41 @@ export function HistoryTab({ active, onQuickStart }: HistoryTabProps) {
 
   const pages = loaded ? Math.max(1, Math.ceil(loaded.total / loaded.limit)) : 1;
 
+  /**
+   * "Ponów" (spec 008, "User interface", spec 007/R8). After 202 the item
+   * shows "Oceniamy" at once, and the page loads again: a new fetch drops an
+   * older one still in flight, and the status filter applies. A 409 means
+   * that a retry in another tab already changed the status: the page loads
+   * again without an error.
+   */
+  const retryEvaluation = (sessionId: string) => {
+    setRetrying((current) => new Set(current).add(sessionId));
+    setRetryFailed(false);
+    api
+      .retryEvaluation(sessionId)
+      .then(() => {
+        setLoaded(
+          (current) =>
+            current && {
+              ...current,
+              items: current.items.map((entry) => (entry.id === sessionId ? { ...entry, status: 'EVALUATING' } : entry)),
+            },
+        );
+        setRefresh((value) => value + 1);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 409) setRefresh((value) => value + 1);
+        else setRetryFailed(true);
+      })
+      .finally(() =>
+        setRetrying((current) => {
+          const next = new Set(current);
+          next.delete(sessionId);
+          return next;
+        }),
+      );
+  };
+
   return (
     <div className="space-y-4">
       <div className="max-w-xs">
@@ -106,6 +144,11 @@ export function HistoryTab({ active, onQuickStart }: HistoryTabProps) {
         </p>
       )}
       {!failed && !loaded && <p className="text-sm text-slate-500">Ładowanie historii…</p>}
+      {retryFailed && (
+        <p role="alert" className="text-sm text-red-700">
+          Nie udało się ponowić oceny.
+        </p>
+      )}
 
       {loaded && loaded.items.length === 0 && (
         status ? (
@@ -127,10 +170,10 @@ export function HistoryTab({ active, onQuickStart }: HistoryTabProps) {
       {loaded && loaded.items.length > 0 && (
         <ul aria-label="Historia sesji" className="divide-y divide-slate-100 rounded-md border border-slate-200">
           {loaded.items.map((item) => (
-            <li key={item.id}>
+            <li key={item.id} className="flex flex-col sm:flex-row sm:items-center">
               <Link
                 to={`/sessions/${item.id}`}
-                className="flex items-center justify-between gap-3 px-3 py-3 hover:bg-slate-50 sm:px-4"
+                className="flex min-w-0 flex-1 items-center justify-between gap-3 px-3 py-3 hover:bg-slate-50 sm:px-4"
               >
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-slate-900">
@@ -147,6 +190,17 @@ export function HistoryTab({ active, onQuickStart }: HistoryTabProps) {
                   {sessionLabel(item.status, item.overallScore)}
                 </span>
               </Link>
+              {item.status === 'EVALUATION_FAILED' && (
+                <button
+                  type="button"
+                  onClick={() => retryEvaluation(item.id)}
+                  disabled={retrying.has(item.id)}
+                  aria-label={`Ponów ocenę sesji ${item.task.number}. ${item.task.title}`}
+                  className="mx-3 mb-3 shrink-0 self-end rounded-md border border-slate-300 px-3 py-1 text-sm font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50 sm:mb-0 sm:ml-0 sm:mr-4 sm:self-auto"
+                >
+                  Ponów
+                </button>
+              )}
             </li>
           ))}
         </ul>

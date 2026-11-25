@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, vi } from 'vitest';
 import type { EvaluationView, SessionState } from '../api';
@@ -6,6 +6,7 @@ import { jsonResponse, startedState, stubFetch } from '../test-helpers';
 import { SessionResult } from './SessionResult';
 
 const EVALUATION_URL = 'GET /api/sessions/session-1/evaluation';
+const RETRY_URL = 'POST /api/sessions/session-1/evaluation';
 
 const evaluation: EvaluationView = {
   sessionId: 'session-1',
@@ -112,13 +113,52 @@ describe('SessionResult (spec 007, page "Sesja: stany")', () => {
     expect(await screen.findByText('66')).toBeInTheDocument();
   });
 
-  it('3.4: says that the evaluation failed and nothing is lost, without the retry button (T16)', () => {
+  it('3.4: says that the evaluation failed and nothing is lost, with "Oceń ponownie"', () => {
     renderResult(ended('EVALUATION_FAILED'));
 
     expect(screen.getByRole('heading', { name: 'Nie udało się ocenić sesji' })).toBeInTheDocument();
     expect(screen.getByText(/Twoja rozmowa i tablice są zapisane/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Oceń ponownie' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Oceń ponownie' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Wróć na stronę główną' })).toBeInTheDocument();
+  });
+
+  it('3.4: "Oceń ponownie" sends the retry and stays blocked until the new status comes (007/R8)', async () => {
+    const fetch = stubFetch({ [RETRY_URL]: () => new Response(null, { status: 202 }) });
+
+    renderResult(ended('EVALUATION_FAILED'));
+    const button = screen.getByRole('button', { name: 'Oceń ponownie' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    expect(button).toBeDisabled();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(button).toBeDisabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('3.4: shows no error for 409, because a retry in another tab already changed the status', async () => {
+    stubFetch({
+      [RETRY_URL]: () => jsonResponse(409, { statusCode: 409, error: 'Conflict', message: 'Only a failed evaluation can be retried' }),
+    });
+
+    renderResult(ended('EVALUATION_FAILED'));
+    const button = screen.getByRole('button', { name: 'Oceń ponownie' });
+    fireEvent.click(button);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(button).toBeDisabled();
+  });
+
+  it('3.4: shows an error when the retry fails, and the button works again', async () => {
+    stubFetch({ [RETRY_URL]: () => jsonResponse(500, { statusCode: 500, error: 'Internal Server Error', message: 'x' }) });
+
+    renderResult(ended('EVALUATION_FAILED'));
+    fireEvent.click(screen.getByRole('button', { name: 'Oceń ponownie' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nie udało się ponowić oceny. Spróbuj jeszcze raz.');
+    expect(screen.getByRole('button', { name: 'Oceń ponownie' })).toBeEnabled();
   });
 
   it('3.5: says that the session was abandoned and why', () => {

@@ -397,6 +397,31 @@ describe('Voice over WebSocket (real PostgreSQL and Redis, fake LLM and fake voi
       expect(textToSpeech.calls.slice(callsBefore).map((call) => call.text)).toEqual(['Głośna odpowiedź']);
     });
 
+    it('A9: the speaker switch at the time of a message decides its voice, also while earlier audio is still made', async () => {
+      const { socket } = await startedSession();
+      const audioIds: string[] = [];
+      socket.on('agent:audio', (event: AudioEvent) => audioIds.push(event.messageId));
+      llm.reply(interviewerReply('Pierwsza odpowiedź agenta'), interviewerReply('Druga odpowiedź agenta'));
+
+      // The audio of the first answer is still being made when the user turns the speaker off.
+      const release = textToSpeech.hold();
+      const first = next<MessageEvent>(socket, 'message:new', agentMessage);
+      await send(socket, 'message:send', { text: 'Pierwsza' });
+      const firstMessage = await first;
+      await send(socket, 'voice:output', { enabled: false });
+      const second = next<MessageEvent>(socket, 'message:new', agentMessage);
+      await send(socket, 'message:send', { text: 'Druga' });
+      await second;
+      await send(socket, 'voice:output', { enabled: true });
+      const firstAudio = next<AudioEvent>(socket, 'agent:audio');
+      release();
+      await firstAudio;
+      // The second answer came while the speaker was off: it must stay silent.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      expect(audioIds).toEqual([firstMessage.id]);
+    });
+
     it('A9: keeps the speaker off after a new session:join, and a new session starts with the voice on', async () => {
       const { socket, sessionId, user } = await startedSession();
       await send(socket, 'voice:output', { enabled: false });

@@ -26,6 +26,22 @@ describe('Catalog (real PostgreSQL and Redis)', () => {
         definitionVersion: anyString,
         modes: [
           {
+            key: 'PRODUCT_DECOMPOSITION',
+            name: 'Product Decomposition',
+            phases: [
+              { key: 'product_sense', name: 'Product sense', timeLimitSeconds: 900 },
+              { key: 'ui', name: 'Projekt interfejsu', timeLimitSeconds: 900 },
+              { key: 'system_design', name: 'Projekt systemu', timeLimitSeconds: 900 },
+            ],
+            totalSeconds: 2700,
+          },
+          {
+            key: 'PRODUCT_SENSE',
+            name: 'Product Sense',
+            phases: [{ key: 'product_sense', name: 'Product sense', timeLimitSeconds: 900 }],
+            totalSeconds: 900,
+          },
+          {
             key: 'SYSTEM_DESIGN',
             name: 'System Design',
             phases: [{ key: 'system_design', name: 'Projekt systemu', timeLimitSeconds: 900 }],

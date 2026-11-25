@@ -37,18 +37,31 @@ export class FakeTextToSpeech extends TextToSpeech {
   readonly available = true;
   readonly calls: { text: string; language: Language }[] = [];
   private failures = 0;
+  private held: Promise<void> | undefined;
 
   /** The next `count` calls reject. */
   fail(count = 1): void {
     this.failures += count;
   }
 
-  synthesize(text: string, language: Language): Promise<SynthesizedAudio> {
+  /** The next call waits until the returned function runs. */
+  hold(): () => void {
+    let release: () => void = () => undefined;
+    this.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return release;
+  }
+
+  async synthesize(text: string, language: Language): Promise<SynthesizedAudio> {
     this.calls.push({ text, language });
+    const held = this.held;
+    this.held = undefined;
+    if (held) await held;
     if (this.failures > 0) {
       this.failures -= 1;
-      return Promise.reject(new Error('Fake text to speech failed'));
+      throw new Error('Fake text to speech failed');
     }
-    return Promise.resolve({ audio: Buffer.from(`audio:${text}`), mimeType: 'audio/mpeg' });
+    return { audio: Buffer.from(`audio:${text}`), mimeType: 'audio/mpeg' };
   }
 }

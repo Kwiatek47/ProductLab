@@ -62,13 +62,13 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
         <span className="text-lg font-bold">ProductLab</span>
         <div className="flex items-center gap-3">
           {user.role === 'ADMIN' && (
             <Link
               to="/admin"
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100"
+              className="whitespace-nowrap rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100"
             >
               Panel admina
             </Link>
@@ -78,7 +78,7 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
             aria-label={`Profil: ${user.displayName}`}
             title={user.displayName}
             onClick={() => setProfileOpen(true)}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-600 text-sm font-semibold text-white hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
           >
             {initials(user.displayName)}
           </button>
@@ -105,7 +105,7 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
               aria-selected={tab === key}
               aria-controls={`home-panel-${key}`}
               onClick={() => setTab(key)}
-              className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${
+              className={`-mb-px flex-auto whitespace-nowrap border-b-2 px-2 py-2 text-sm font-medium sm:flex-none sm:px-4 ${
                 tab === key ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >

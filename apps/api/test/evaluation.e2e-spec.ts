@@ -493,6 +493,118 @@ describe('Evaluation (real PostgreSQL, fake LLM)', () => {
       await request(app.getHttpServer()).get('/api/sessions/00000000-0000-0000-0000-000000000000/evaluation').expect(401);
     });
   });
+
+  describe('POST /api/sessions/:id/evaluation, the retry (007/A6, R8)', () => {
+    function retry(user: TestUser, sessionId: string) {
+      return request(app.getHttpServer()).post(`/api/sessions/${sessionId}/evaluation`).set('Cookie', user.cookie);
+    }
+
+    /** An ended session whose evaluation failed twice, as R6 leaves it. */
+    async function failedSession(): Promise<{ user: TestUser; sessionId: string }> {
+      const ended = await endedSession();
+      llm.reply('not json', 'not json');
+      await evaluations.evaluate(ended.sessionId);
+      expect(await statusOf(ended.sessionId)).toBe('EVALUATION_FAILED');
+      return ended;
+    }
+
+    it('returns 202 for an own EVALUATION_FAILED session and leads to COMPLETED with the result (007/A6)', async () => {
+      const { user, sessionId } = await failedSession();
+      llm.reply(evaluatorReply(KEYS, [4, 4, 4]));
+
+      await retry(user, sessionId).expect(202);
+
+      await until(() => statusesOf(sessionId).length === 3);
+      expect(statusesOf(sessionId)).toEqual(['EVALUATION_FAILED', 'EVALUATING', 'COMPLETED']);
+      expect(await statusOf(sessionId)).toBe('COMPLETED');
+      const result = await getEvaluation(user, sessionId).expect(200);
+      expect((result.body as { overallScore: number }).overallScore).toBe(75);
+    });
+
+    it('keeps the conversation, the board and the requirement of the session (007/US3)', async () => {
+      const { user, sessionId } = await failedSession();
+
+      await retry(user, sessionId).expect(202);
+      await until(() => statusesOf(sessionId).includes('COMPLETED'));
+
+      const details = await request(app.getHttpServer()).get(`/api/sessions/${sessionId}`).set('Cookie', user.cookie).expect(200);
+      const body = details.body as { messages: unknown[]; requirements: unknown[]; phases: { board: unknown }[] };
+      expect(body.messages).toHaveLength(2);
+      expect(body.requirements).toHaveLength(1);
+      expect(body.phases[0]?.board).toEqual(BOARD);
+    });
+
+    it('shows the new result in the progress of the user, also after a cached read (spec 008/R5)', async () => {
+      const { user, sessionId } = await failedSession();
+      const progress = () => request(app.getHttpServer()).get('/api/progress').set('Cookie', user.cookie).expect(200);
+      expect((await progress()).body).toMatchObject({ sessions: 0 });
+
+      await retry(user, sessionId).expect(202);
+      await until(() => statusesOf(sessionId).includes('COMPLETED'));
+
+      expect((await progress()).body).toMatchObject({ sessions: 1, averageScore: 75 });
+    });
+
+    it.each(['COMPLETED', 'EVALUATING', 'IN_PROGRESS', 'CREATED', 'ABANDONED'] as const)(
+      'returns 409 for an own %s session, changes nothing and calls no evaluator (007/A6)',
+      async (status) => {
+        const { user, sessionId } = await endedSession(status);
+        const before = llm.requests.length;
+
+        const response = await retry(user, sessionId).expect(409);
+
+        expect(response.body).toEqual({ statusCode: 409, error: 'Conflict', message: 'Only a failed evaluation can be retried' });
+        expect(await statusOf(sessionId)).toBe(status);
+        expect(statusesOf(sessionId)).toEqual([]);
+        expect(llm.requests.length).toBe(before);
+      },
+    );
+
+    it('returns 404 for the EVALUATION_FAILED session of another user and changes nothing', async () => {
+      const { sessionId } = await failedSession();
+      const other = await registerUser(app);
+
+      const response = await retry(other, sessionId).expect(404);
+
+      expect(response.body).toEqual({ statusCode: 404, error: 'Not Found', message: 'Session not found' });
+      expect(await statusOf(sessionId)).toBe('EVALUATION_FAILED');
+    });
+
+    it('returns 404 for an unknown session and 401 without login', async () => {
+      const user = await registerUser(app);
+      await retry(user, '00000000-0000-0000-0000-000000000000').expect(404);
+      await request(app.getHttpServer()).post('/api/sessions/00000000-0000-0000-0000-000000000000/evaluation').expect(401);
+    });
+
+    it('runs one evaluation for two retries at the same time (a double click or two tabs)', async () => {
+      const { user, sessionId } = await failedSession();
+      const answer = slowAnswer();
+      const before = llm.requests.length;
+
+      const codes = (await Promise.all([retry(user, sessionId), retry(user, sessionId)])).map((response) => response.status);
+
+      expect(codes.sort()).toEqual([202, 409]);
+      await until(() => llm.requests.length > before);
+      answer.resolve(evaluatorReply(KEYS, [5, 5, 5]));
+      await until(() => statusesOf(sessionId).includes('COMPLETED'));
+      expect(llm.requests.length).toBe(before + 1);
+      expect(statusesOf(sessionId)).toEqual(['EVALUATION_FAILED', 'EVALUATING', 'COMPLETED']);
+    });
+
+    it('sets EVALUATION_FAILED again when the retry fails twice; another retry is possible', async () => {
+      const { user, sessionId } = await failedSession();
+      llm.reply('not json', 'not json');
+
+      await retry(user, sessionId).expect(202);
+      await until(() => statusesOf(sessionId).length === 3);
+
+      expect(statusesOf(sessionId)).toEqual(['EVALUATION_FAILED', 'EVALUATING', 'EVALUATION_FAILED']);
+      llm.reply(evaluatorReply(KEYS, [3, 3, 3]));
+      await retry(user, sessionId).expect(202);
+      await until(() => statusesOf(sessionId).includes('COMPLETED'));
+      expect(await statusOf(sessionId)).toBe('COMPLETED');
+    });
+  });
 });
 
 /** The fake LLM, plus the abort signal of each call. */

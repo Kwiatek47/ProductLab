@@ -211,6 +211,17 @@ export interface ObservationView {
   createdAt: string;
 }
 
+/** Payload of `phase:proposed` and the waiting proposal in the full state (spec 005/R13). */
+export interface PhaseProposal {
+  nextPhase: { id: string; key: string; name: string };
+}
+
+/** Payload of `phase:changed` (spec 005/R14): the new active phase and its end time. */
+export interface PhaseChange {
+  phase: PhaseState;
+  endsAt: string;
+}
+
 export interface PhaseState extends PhaseSummary {
   board: Board;
   boardVersion: number;
@@ -229,7 +240,8 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   /** Released requirements, oldest first. */
   requirements: RequirementView[];
   observations: ObservationView[];
-  pendingPhaseProposal: null;
+  /** The proposal of the next phase that waits for the user (spec 005/R13), else null. */
+  pendingPhaseProposal: PhaseProposal | null;
   agentThinking: boolean;
   /** Speaker switch: the agent voice is on (spec 006/R8). */
   voiceOutput: boolean;
@@ -364,6 +376,9 @@ export const api = {
     ),
   evaluation: (sessionId: string) =>
     request<EvaluationView>('GET', `/api/sessions/${encodeURIComponent(sessionId)}/evaluation`),
+  /** Retries a failed evaluation (spec 007/R8): 202, then the session is EVALUATING. 409 for another status. */
+  retryEvaluation: (sessionId: string) =>
+    request<void>('POST', `/api/sessions/${encodeURIComponent(sessionId)}/evaluation`),
   availableTasks: (page: number) =>
     request<Page<AvailableTask>>('GET', `/api/tasks/available?page=${page}&limit=${AVAILABLE_TASKS_PAGE_SIZE}`),
   /** The user's CREATED or IN_PROGRESS session, if any (spec 003/R5): at most one exists. */

@@ -90,6 +90,82 @@ export const SEED_TASKS: readonly SeedTask[] = [
       'Pasażer chce widzieć kierowcę na mapie w czasie rzeczywistym.',
     ],
   },
+  // Product Sense and Product Decomposition (T14). The topics cover the product sense,
+  // UI and system design phases, so one task serves both modes.
+  {
+    title: 'Aplikacja do dzielenia rachunków',
+    text: 'Zaprojektuj aplikację, w której znajomi zapisują wspólne wydatki, na przykład na wyjeździe, i sprawdzają, kto komu ile oddaje.',
+    modes: ['PRODUCT_SENSE', 'PRODUCT_DECOMPOSITION'],
+    level: 'JUNIOR',
+    expectedTopics: ['target users', 'main problem of settling debts', 'adding an expense', 'balance view', 'success metric'],
+    plannedRequirements: [
+      'Część znajomych płaci w euro, a część w złotówkach.',
+      'Użytkownicy chcą dodać wydatek bez internetu, na przykład w górach.',
+      'Firma chce zarabiać na aplikacji, ale bez reklam.',
+    ],
+  },
+  {
+    title: 'Lista zakupów dla domowników',
+    text: 'Zaprojektuj wspólną listę zakupów dla osób, które mieszkają razem, tak aby nikt nie kupował tego samego dwa razy.',
+    modes: ['PRODUCT_SENSE', 'PRODUCT_DECOMPOSITION'],
+    level: 'JUNIOR',
+    expectedTopics: ['household members as users', 'duplicate purchases', 'shared list updates', 'marking items as bought', 'success metric'],
+    plannedRequirements: [
+      'Domownicy chcą wiedzieć, kto jest teraz w sklepie.',
+      'Lista ma podpowiadać produkty, które rodzina kupuje co tydzień.',
+      'Jeden z domowników nie ma smartfona, tylko zwykły telefon.',
+    ],
+  },
+  {
+    title: 'Rezerwacja sal w biurze',
+    text: 'Zaprojektuj produkt, w którym pracownicy firmy z kilkoma biurami rezerwują sale konferencyjne i biurka.',
+    modes: ['PRODUCT_SENSE', 'PRODUCT_DECOMPOSITION'],
+    level: 'MID',
+    expectedTopics: ['employees and office managers', 'empty booked rooms', 'finding a free room', 'check-in flow', 'room usage metric'],
+    plannedRequirements: [
+      'Sala zarezerwowana, ale niezajęta przez 15 minut, ma się sama zwolnić.',
+      'Firma otwiera biuro w innej strefie czasowej.',
+      'Zarząd chce co miesiąc raport wykorzystania biur, żeby zmniejszyć powierzchnię.',
+    ],
+  },
+  {
+    title: 'Aplikacja dla biegaczy amatorów',
+    text: 'Zaprojektuj aplikację, która pomaga początkującym biegaczom regularnie trenować i nie rezygnować po kilku tygodniach.',
+    modes: ['PRODUCT_SENSE', 'PRODUCT_DECOMPOSITION'],
+    level: 'MID',
+    expectedTopics: ['beginner runners', 'motivation and dropping out', 'training plan', 'progress screen', 'retention metric'],
+    plannedRequirements: [
+      'Użytkownicy chcą biegać razem ze znajomymi, choć mieszkają w różnych miastach.',
+      'Aplikacja ma działać z zegarkami sportowymi trzech różnych firm.',
+      'Lekarz radzi, aby po kontuzji plan treningowy sam się zmieniał.',
+      'Partner biznesowy chce nagradzać biegaczy zniżkami na buty.',
+    ],
+  },
+  {
+    title: 'Platforma wolontariatu w mieście',
+    text: 'Zaprojektuj platformę, która łączy organizacje pozarządowe w dużym mieście z mieszkańcami, którzy chcą pomagać kilka godzin w miesiącu.',
+    modes: ['PRODUCT_SENSE', 'PRODUCT_DECOMPOSITION'],
+    level: 'SENIOR',
+    expectedTopics: ['two-sided marketplace', 'trust between volunteers and organisations', 'matching by time and place', 'map of opportunities', 'activation and retention metrics'],
+    plannedRequirements: [
+      'Urząd miasta chce co kwartał widzieć, ile godzin pomocy przepracowano w każdej dzielnicy.',
+      'Niektóre zadania wymagają zaświadczenia o niekaralności.',
+      'W czasie powodzi tysiące osób zgłaszają się w ciągu jednej godziny.',
+      'Organizacje chcą wysyłać wolontariuszom podziękowania i zaświadczenia.',
+    ],
+  },
+  {
+    title: 'Planowanie posiłków dla rodzin',
+    text: 'Zaprojektuj produkt, który pomaga zapracowanym rodzicom planować posiłki na cały tydzień i robić jedne zakupy.',
+    modes: ['PRODUCT_SENSE', 'PRODUCT_DECOMPOSITION'],
+    level: 'SENIOR',
+    expectedTopics: ['busy parents', 'decision fatigue and food waste', 'weekly plan', 'shopping list from the plan', 'business model', 'success metric'],
+    plannedRequirements: [
+      'Jedno dziecko w rodzinie ma alergię na orzechy.',
+      'Sieć sklepów chce, aby lista zakupów trafiała prosto do jej koszyka online.',
+      'Użytkownicy chcą wiedzieć, ile kosztuje plan na cały tydzień.',
+    ],
+  },
 ];
 
 /** Any fixed number. It names the PostgreSQL advisory lock of the seed. */

@@ -138,11 +138,14 @@ describe('Planned requirements and live notes over WebSocket (real PostgreSQL an
       expect(await exchange(socket, 'Druga odpowiedź')).toEqual([]);
 
       clock.advance(1);
+      // The silence trigger (60 s) may add own turns around this one, so the release turn is not always the last request.
+      const requestsBefore = llm.requests.length;
       const first = await exchange(socket, 'Trzecia odpowiedź');
       expect(first).toEqual([
         { id: planned[0]?.id, text: planned[0]?.text, phaseId: phase.id, releasedAt: new Date(startedAt + 5 * minute).toISOString() },
       ]);
-      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain(`"${planned[0]?.text}"`);
+      const newContents = llm.requests.slice(requestsBefore).map((request) => request.messages.at(-1)?.content ?? '');
+      expect(newContents.some((content) => content.includes(`"${planned[0]?.text}"`))).toBe(true);
 
       clock.advance(5 * minute - 1);
       expect(await exchange(socket, 'Czwarta odpowiedź')).toEqual([]);
