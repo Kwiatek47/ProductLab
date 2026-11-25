@@ -103,8 +103,7 @@ graph LR
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
   class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T15,T17,T18,T19,T20,T21 done
   class T02,T23 hitl
-  class T14 progress
-  class T16,T22 ready
+  class T14,T16,T22 progress
   class T24,T25 blocked
 ```
 <!-- dag:mermaid:end -->
@@ -158,6 +157,15 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | I2 Real AI quality | T24 | 10 multi-phase sessions with real models: latency, cost, fairness. |
 | I3 System verified | T25 | `/spec-review` of all specs, desktop and phone. Iterations 1 and 2 are done. |
 
+### I1 result
+
+Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys), in Chromium against the real api, PostgreSQL and Redis. Result: passed. Iteration 1 is done.
+
+- All steps passed: register, log out, log in, System Design session, board with 3 elements and 2 labelled edges, text conversation, a released requirement, refresh during the session, end, evaluating state, result 50/100, history, details, board in PostgreSQL after 30 seconds.
+- Live notes could not be checked: the offline interviewer returns no notes. This needs a key (T02, T24).
+- Bug for T22: on a 360 px screen, the read-only board on the result page and on the details page has height 0 and shows nothing.
+- Small findings for T25: a board change less than 0.5 seconds before a page reload is lost; new elements are placed so close that edge labels are hidden under them; the details page of an ended session says "Agent nie dodał jeszcze notatek."; requests still running after a fast logout return 401.
+
 ## Longest chain and key tickets
 
 - Longest chain (8 tickets): T01, T04, T05, T06, T12, T13, T16, T25. There are no reliable time estimates yet, so this is the longest chain by count, not a timed critical path.
@@ -184,13 +192,13 @@ Waves follow real dependencies, not layers. A ticket starts as soon as `dag.mjs 
 | [T13](tickets/T13-history.md) | Session history | 008/US1, 008/US2, 008/US3 | AFK | T09, T12 | T16, T22 | 4 | W4-A | Done |
 | [T14](tickets/T14-multi-phase.md) | Multi-phase modes and phase change | 005/US5, 004/US1 | AFK | T06, T07, T08 | T24 | 3 | W3-B | In Progress |
 | [T15](tickets/T15-voice.md) | Voice conversation | 006/US1, 006/US2, 006/US3 | AFK | T05 | T25 | 2 | W2-B | Done |
-| [T16](tickets/T16-evaluation-retry.md) | Evaluation retry | 007/US3 | AFK | T12, T13 | T25 | 5 | W5-A | Ready |
+| [T16](tickets/T16-evaluation-retry.md) | Evaluation retry | 007/US3 | AFK | T12, T13 | T25 | 5 | W5-A | In Progress |
 | [T17](tickets/T17-admin-roles.md) | Admin - user roles | 002/US4 | AFK | T10 | T25 | 3 | W3-A | Done |
 | [T18](tickets/T18-progress.md) | Progress view | 008/US4 | AFK | T09, T12 | T21 | 4 | W4-A | Done |
 | [T19](tickets/T19-profile-account.md) | Profile edit and account delete | 001/US4, 001/US5 | AFK | T05 | T22 | 2 | W2-A | Done |
 | [T20](tickets/T20-language-notes-switch.md) | Conversation language and live notes switch | 003/US3, 005/US4 | AFK | T08, T09 | T25 | 3 | W3-A | Done |
 | [T21](tickets/T21-cache.md) | Cache for modes and task lists | 002/US1, 002/US2 | AFK | T09, T10, T18 | T25 | 5 | W5-A | Done |
-| [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Ready |
+| [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | In Progress |
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
 | [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | Blocked |
 | [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Blocked |
