@@ -99,8 +99,10 @@ export function SessionPage() {
         update((state) => ({ ...state, agentThinking: active })),
       ),
       socket.on<{ status: SessionStatus }>('session:status', ({ status }) => {
+        // A started session has the voice on (spec 006/R8): the speaker switch works only in IN_PROGRESS,
+        // so it cannot be off yet. The server sends this before the first turn and its audio.
         // After the end the agent voice stops (spec 006, with 005/R16).
-        if (status !== 'IN_PROGRESS') agentVoice.setEnabled(false);
+        agentVoice.setEnabled(status === 'IN_PROGRESS');
         update((state) => withStatus(state, status));
       }),
       socket.on<PhaseProposal>('phase:proposed', (proposal) =>

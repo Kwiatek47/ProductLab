@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, vi, type Mock } from 'vitest';
 import type { MessageView, SessionState } from '../api';
 import { SocketError } from '../session-socket';
-import { FakeSessionSocket, startedState } from '../test-helpers';
+import { createdState, FakeSessionSocket, startedState } from '../test-helpers';
 import type { Playback } from '../voice/player';
 import { MicrophoneError, type Recording, type VoiceRecorder } from '../voice/recorder';
 import { SessionPage } from './SessionPage';
@@ -160,6 +160,30 @@ describe('SessionPage voice (spec 006)', () => {
     expect(talk).toBeDisabled();
     act(() => socket.emitFromServer('agent:thinking', { active: false }));
     expect(talk).toBeEnabled();
+  });
+
+  it('R8: plays the first agent answer after "Zaczynamy" in a session joined before its start (T24)', async () => {
+    voice.playAudio.mockReturnValue(fakePlayback());
+    socket.respond('session:join', () => ({ ...createdState, voiceOutput: true, voiceAvailable: true }));
+    socket.respond('session:start', () => startedState);
+    render(
+      <MemoryRouter initialEntries={['/sessions/session-1']}>
+        <Routes>
+          <Route path="/sessions/:id" element={<SessionPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await act(() => socket.connect());
+    fireEvent.click(await screen.findByRole('button', { name: 'Zaczynamy' }));
+    const audio = new Uint8Array([7]).buffer;
+
+    // The server sends session:status before the first turn; its audio can come before the start acknowledgement.
+    act(() => {
+      socket.emitFromServer('session:status', { status: 'IN_PROGRESS' });
+      socket.emitFromServer('agent:audio', { messageId: 'm1', audio, mimeType: 'audio/mpeg' });
+    });
+
+    expect(voice.playAudio).toHaveBeenCalledWith(audio, 'audio/mpeg');
   });
 
   it('US2, R4: plays agent audio in order, shows "Agent mówi" and disables "Mów" until it ends', async () => {
