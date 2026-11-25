@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { Public } from '../auth/auth.decorators';
+import { NoInput } from '../common/validation';
 import { Cache } from '../cache/cache';
 import { modesCacheKey } from '../cache/cache-keys';
 import { DEFINITION_VERSION, LEVELS, LevelKey, MODES, totalSeconds } from './definitions';
@@ -22,6 +23,7 @@ export class CatalogController {
 
   @Public()
   @Get('modes')
+  @NoInput('query')
   modes(): Promise<ModesResponse> {
     return this.cache.remember(modesCacheKey(DEFINITION_VERSION), () => Promise.resolve(modesResponse()));
   }

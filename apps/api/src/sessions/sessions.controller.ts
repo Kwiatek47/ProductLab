@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Post, Query } from '@ne
 import { CurrentAuth } from '../auth/auth.decorators';
 import type { Authenticated } from '../auth/auth.service';
 import type { Page } from '../common/pagination';
-import { createValidationPipe } from '../common/validation';
+import { createValidationPipe, NoInput } from '../common/validation';
 import { SessionListItem, SessionListService } from './session-list.service';
 import { CreateSessionDto, DeleteSessionQuery, SessionListQuery } from './sessions.dto';
 import { SessionsService } from './sessions.service';
@@ -25,6 +25,7 @@ export class SessionsController {
   }
 
   @Get(':id')
+  @NoInput('query')
   details(@CurrentAuth() auth: Authenticated, @Param('id') id: string): Promise<SessionDetails> {
     return this.sessions.details(auth.user.id, id);
   }
