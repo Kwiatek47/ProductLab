@@ -23,6 +23,7 @@ import {
   BoardUpdateDto,
   JoinSessionDto,
   MAX_AUDIO_BYTES,
+  PhaseRespondDto,
   SendMessageDto,
   validateNoPayload,
   validatePayload,
@@ -157,7 +158,7 @@ export class RealtimeGateway
       const sessionId = joinedSession(socket);
       const state = await this.sessions.start(socket.data.auth.user.id, sessionId);
       this.bus.publish(sessionId, { type: 'session:status', payload: { status: state.status } });
-      if (state.deadlineAt) this.sessionClock.track(sessionId, Date.parse(state.deadlineAt));
+      if (state.deadlineAt) this.sessionClock.track(sessionId, Date.parse(state.deadlineAt), phaseTimerOf(state));
       void this.harness.handle(sessionId, { type: 'start' });
       return { ...state, ...(await this.voiceState(sessionId)) };
     });
@@ -190,6 +191,40 @@ export class RealtimeGateway
       if (before.status !== 'IN_PROGRESS') throw new ConflictException('Session is not in progress');
       await this.sessionClock.end(sessionId);
       return { ...(await this.sessions.getState(userId, sessionId)), ...(await this.voiceState(sessionId)) };
+    });
+  }
+
+  /**
+   * The answer to a phase change proposal (spec 005/R14). Accept: the board
+   * is saved, the next phase starts and `phase:changed` is emitted. Decline:
+   * the next proposal comes at the earliest 3 minutes later. Without a
+   * waiting proposal: INVALID_STATE. The acknowledgement data is the full state.
+   */
+  @SubscribeMessage('phase:respond')
+  respondToPhase(
+    @ConnectedSocket() socket: AuthenticatedSocket,
+    @MessageBody() payload: unknown,
+  ): Promise<Ack<LiveSessionView>> {
+    return acknowledge(async () => {
+      const sessionId = joinedSession(socket);
+      const { accept } = await validatePayload(PhaseRespondDto, payload);
+      const userId = socket.data.auth.user.id;
+      if (accept) {
+        const nextPhaseId = await this.sessions.acceptPhaseProposal(userId, sessionId);
+        let changed: boolean;
+        try {
+          changed = await this.sessionClock.changePhase(sessionId);
+        } catch (error) {
+          // The phase did not change: the proposal waits again, so the user can answer again.
+          await this.sessions.proposePhase(sessionId, nextPhaseId);
+          throw error;
+        }
+        if (!changed) throw new ConflictException('Session is not in progress');
+      } else {
+        this.harness.trackPhase(sessionId, await this.sessions.declinePhaseProposal(userId, sessionId));
+      }
+      const state = await this.sessions.getState(userId, sessionId);
+      return { ...state, agentThinking: this.harness.isThinking(sessionId), ...(await this.voiceState(sessionId)) };
     });
   }
 
@@ -338,13 +373,29 @@ function toBoardNode(node: BoardUpdateDto['nodes'][number]): Board['nodes'][numb
     id: node.id,
     type: node.type,
     position: { x: node.position.x, y: node.position.y },
-    data: { text: node.data.text },
+    data: toNodeData(node.data),
+  };
+}
+
+/** Only the fields that were sent, in a fixed order, so a card and a screen keep their own shape. */
+function toNodeData(data: BoardUpdateDto['nodes'][number]['data']): Board['nodes'][number]['data'] {
+  return {
+    ...(data.text === undefined ? {} : { text: data.text }),
+    ...(data.title === undefined ? {} : { title: data.title }),
+    ...(data.blocks === undefined ? {} : { blocks: data.blocks.map((block) => ({ kind: block.kind, text: block.text })) }),
   };
 }
 
 function toBoardEdge(edge: BoardUpdateDto['edges'][number]): Board['edges'][number] {
   const { id, source, target, label } = edge;
   return label === undefined ? { id, source, target } : { id, source, target, label };
+}
+
+/** End of the active phase when a next phase follows: the phase timer. The last phase gets none (spec 005/R13). */
+function phaseTimerOf(state: SessionState): number | undefined {
+  const active = state.phases.find((phase) => phase.status === 'ACTIVE');
+  const hasNext = active !== undefined && state.phases.some((phase) => phase.order > active.order);
+  return hasNext && active.endsAt ? Date.parse(active.endsAt) : undefined;
 }
 
 function joinedSession(socket: AuthenticatedSocket): string {

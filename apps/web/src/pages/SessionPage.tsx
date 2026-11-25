@@ -6,6 +6,8 @@ import {
   type AgentAudio,
   type MessageView,
   type ObservationView,
+  type PhaseChange,
+  type PhaseProposal,
   type RequirementView,
   type SessionState,
   type SessionStatus,
@@ -13,6 +15,7 @@ import {
 import { BoardPanel, type BoardUpdate } from '../components/BoardPanel';
 import { languageLabels, levelLabels, minutes, modeLabels } from '../labels';
 import { LiveNotesPanel } from '../session/LiveNotesPanel';
+import { PhaseProposalCard } from '../session/PhaseProposalCard';
 import { RequirementsList } from '../session/RequirementsList';
 import { SessionResult } from '../session/SessionResult';
 import { openSessionSocket, SocketError, type SessionSocket } from '../session-socket';
@@ -36,7 +39,8 @@ const MAX_MESSAGE_LENGTH = 2000;
  * Session screen, artboard "3. Sesja". Brief before the start (state 1.1),
  * then the board and the conversation (state 1.2), the requirements list
  * and the live notes panel (2.1), the clocks, the warning (2.5), the lost
- * connection (2.4), the end (3.1), and the end states 3.2 to 3.5 (spec 007).
+ * connection (2.4), the end (3.1), the phase change proposal (2.3), and the
+ * end states 3.2 to 3.5 (spec 007).
  */
 export function SessionPage() {
   const { id = '' } = useParams();
@@ -50,6 +54,8 @@ export function SessionPage() {
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [agentSpeaking, setAgentSpeaking] = useState(false);
   const agentVoiceRef = useRef<AgentVoice | null>(null);
+  /** Sends the unsent board changes at once (BoardPanel `syncRef`). */
+  const boardSyncRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   useEffect(() => {
     const socket = openSessionSocket();
@@ -97,6 +103,10 @@ export function SessionPage() {
         if (status !== 'IN_PROGRESS') agentVoice.setEnabled(false);
         update((state) => ({ ...state, status }));
       }),
+      socket.on<PhaseProposal>('phase:proposed', (proposal) =>
+        update((state) => ({ ...state, pendingPhaseProposal: proposal })),
+      ),
+      socket.on<PhaseChange>('phase:changed', (change) => update((state) => withPhaseChange(state, change))),
       socket.on<AgentAudio>('agent:audio', (audio) => agentVoice.enqueue(audio)),
       socket.on('disconnect', () => setConnected(false)),
       socket.on('timer:warning', () => setWarned(true)),
@@ -172,6 +182,30 @@ export function SessionPage() {
       {state.status === 'IN_PROGRESS' && (
         <StatusBanners state={state} warned={warned} connected={connected} />
       )}
+      {state.status === 'IN_PROGRESS' && state.pendingPhaseProposal && (
+        <PhaseProposalCard
+          proposal={state.pendingPhaseProposal}
+          connected={connected}
+          onRespond={async (accept) => {
+            // The board of the ending phase is saved with the last changes (spec 004/R6).
+            if (accept) await boardSyncRef.current?.();
+            let answered: SessionState;
+            try {
+              answered = await request<SessionState>('phase:respond', { accept });
+            } catch (error) {
+              if (!(error instanceof SocketError && error.code === 'INVALID_STATE')) throw error;
+              // Another tab answered first, or the session ended: show the current state.
+              answered = await request<SessionState>('session:join', { sessionId: id });
+            }
+            setView((current) => {
+              if (current.kind !== 'ready') return current;
+              // The first turn of the new phase can start before this acknowledgement.
+              const fresh = keepShownItems(answered, current.state);
+              return { kind: 'ready', state: { ...fresh, agentThinking: current.state.agentThinking || fresh.agentThinking } };
+            });
+          }}
+        />
+      )}
       {confirmingEnd && state.status === 'IN_PROGRESS' && (
         <EndSessionDialog
           connected={connected}
@@ -236,6 +270,7 @@ export function SessionPage() {
                 phase={boardPhase}
                 // While the connection is lost the board is read only (state 2.4).
                 readOnly={!connected || state.status !== 'IN_PROGRESS' || boardPhase.status !== 'ACTIVE'}
+                syncRef={boardSyncRef}
                 send={(update: BoardUpdate) => request('board:update', update)}
                 reload={async () => {
                   const fresh = await request<SessionState>('session:join', { sessionId: id });
@@ -293,9 +328,16 @@ function SessionHeader({ state, warned, canEnd, onEnd }: SessionHeaderProps) {
             className={
               phase.status === 'ACTIVE'
                 ? 'rounded-full bg-indigo-600 px-3 py-1 font-medium text-white'
-                : 'rounded-full bg-slate-100 px-3 py-1 text-slate-600'
+                : phase.status === 'DONE'
+                  ? 'rounded-full bg-indigo-50 px-3 py-1 text-indigo-800'
+                  : 'rounded-full bg-slate-100 px-3 py-1 text-slate-600'
             }
           >
+            {phase.status === 'DONE' && (
+              <span aria-label="zakończona" className="mr-1">
+                ✓
+              </span>
+            )}
             {phase.name}
           </li>
         ))}
@@ -560,6 +602,24 @@ function withItem<T extends { id: string }>(items: T[], item: T): T[] {
 
 function mergeItems<T extends { id: string }>(first: T[], second: T[]): T[] {
   return second.reduce(withItem, first);
+}
+
+/**
+ * `phase:changed` (spec 005/R14): the new phase is active with its end time,
+ * the active phase before it is done, and the proposal is gone.
+ */
+function withPhaseChange(state: SessionState, { phase, endsAt }: PhaseChange): SessionState {
+  return {
+    ...state,
+    pendingPhaseProposal: null,
+    phases: state.phases.map((candidate) => {
+      if (candidate.id === phase.id) return { ...phase, endsAt };
+      if (candidate.status === 'ACTIVE' && candidate.order < phase.order) {
+        return { ...candidate, status: 'DONE', endedAt: phase.startedAt };
+      }
+      return candidate;
+    }),
+  };
 }
 
 /** A fresh state from an acknowledgement, with the messages, requirements and notes already shown. */

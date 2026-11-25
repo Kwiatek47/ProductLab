@@ -4,6 +4,7 @@ import {
   IsArray,
   IsBoolean,
   IsDefined,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -16,7 +17,7 @@ import {
   ValidateNested,
   validate,
 } from 'class-validator';
-import { BOARD_LIMITS } from '../sessions/board';
+import { BLOCK_KINDS, BOARD_LIMITS, type BlockKind } from '../sessions/board';
 import { toFieldErrors } from '../common/validation';
 import { WsError } from './ws-error';
 
@@ -63,6 +64,12 @@ export interface VoiceRecording {
 export class VoiceOutputDto {
   @IsBoolean({ message: 'must be a boolean' })
   enabled!: boolean;
+}
+
+/** Payload of `phase:respond`: the answer to a phase change proposal (spec 005/R14). */
+export class PhaseRespondDto {
+  @IsBoolean({ message: 'must be a boolean' })
+  accept!: boolean;
 }
 
 /** Payload of `voice:recording`: the user started or ended a recording (spec 006/R5). */
@@ -115,11 +122,39 @@ export class BoardPositionDto {
   y!: number;
 }
 
-/** Fields of a node. T14 adds `title` and `blocks` for a UI screen. */
-export class BoardNodeDataDto {
+/** One block of a UI screen (spec 004/R2). */
+export class ScreenBlockDto {
+  @IsIn(BLOCK_KINDS, { message: `must be one of: ${BLOCK_KINDS.join(', ')}` })
+  kind!: BlockKind;
+
   @IsString({ message: 'must be a string' })
   @textRule()
   text!: string;
+}
+
+/**
+ * Fields of a node: `text` for a card, or `title` and `blocks` for a UI
+ * screen (spec 004/R2). Which fields a type needs, and the limit of 8 blocks,
+ * are checked by `boardProblems`.
+ */
+export class BoardNodeDataDto {
+  @IsOptional()
+  @IsString({ message: 'must be a string' })
+  @textRule()
+  text?: string;
+
+  @IsOptional()
+  @IsString({ message: 'must be a string' })
+  @textRule()
+  title?: string;
+
+  @IsOptional()
+  @IsArray({ message: 'must be an array' })
+  // A generous shape limit; the limit of spec 004/R5 (8) gives its own message.
+  @ArrayMaxSize(100, { message: 'must have at most 100 items' })
+  @ValidateNested({ each: true })
+  @Type(() => ScreenBlockDto)
+  blocks?: ScreenBlockDto[];
 }
 
 export class BoardNodeDto {

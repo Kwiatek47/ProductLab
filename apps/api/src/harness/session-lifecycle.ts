@@ -1,10 +1,13 @@
 import type { SessionStatus } from '../generated/prisma/client';
+import type { StartedPhase } from '../sessions/sessions.service';
 
 /** The deadline of a session in progress, from its live state. */
 export interface LiveDeadline {
   sessionId: string;
   /** Milliseconds since the Unix epoch. */
   deadlineAt: number;
+  /** End of the current phase, only when a next phase follows: the phase timer (spec 005/R13). */
+  phaseEndsAt?: number;
 }
 
 /**
@@ -21,4 +24,10 @@ export abstract class SessionLifecycle {
   abstract endSession(sessionId: string): Promise<SessionStatus | undefined>;
   /** Deadlines of all sessions in progress, read from the live state (spec 005/R18). */
   abstract liveDeadlines(): Promise<LiveDeadline[]>;
+  /**
+   * Ends the current phase and starts the next one (spec 005/R14). The
+   * boards are saved first (spec 004/R6). Undefined when the session is not
+   * in progress or has no next phase.
+   */
+  abstract startNextPhase(sessionId: string): Promise<StartedPhase | undefined>;
 }

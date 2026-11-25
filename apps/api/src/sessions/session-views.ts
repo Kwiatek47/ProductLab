@@ -11,6 +11,7 @@ import type {
   SessionStatus,
   Task,
 } from '../generated/prisma/client';
+import type { PhaseView } from '../harness/interview-sessions';
 import type { ObservationView, RequirementView } from './requirement-views';
 
 /** What a user sees of a task. Never the hidden notes. */
@@ -73,8 +74,8 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   requirements: RequirementView[];
   /** Live notes, oldest first. SessionsService.getState fills it. */
   observations: ObservationView[];
-  /** Phase change proposal waiting for the user. T14 fills it. */
-  pendingPhaseProposal: null;
+  /** Phase change proposal waiting for the user (spec 005/R13). SessionsService.getState fills it. */
+  pendingPhaseProposal: { nextPhase: PhaseView } | null;
   agentThinking: boolean;
 }
 
@@ -129,20 +130,30 @@ export function toSessionState(
     startedAt: iso(session.startedAt),
     deadlineAt: iso(session.deadlineAt),
     endedAt: iso(session.endedAt),
-    phases: sortedPhases(session.phases).map((phase) => ({
-      ...toPhaseSummary(phase),
-      board: phase.board,
-      boardVersion: phase.boardVersion,
-      startedAt: iso(phase.startedAt),
-      endsAt: iso(phase.endsAt),
-      endedAt: iso(phase.endedAt),
-    })),
+    phases: sortedPhases(session.phases).map(toPhaseState),
     messages: messages.map(toMessageView),
     requirements: [],
     observations: [],
     pendingPhaseProposal: null,
     agentThinking,
   };
+}
+
+/** A phase with its board and times, as in the full state and in `phase:changed`. */
+export function toPhaseState(phase: SessionPhase): PhaseState {
+  return {
+    ...toPhaseSummary(phase),
+    board: phase.board,
+    boardVersion: phase.boardVersion,
+    startedAt: iso(phase.startedAt),
+    endsAt: iso(phase.endsAt),
+    endedAt: iso(phase.endedAt),
+  };
+}
+
+/** A phase as a proposal names it (spec 005/R13). */
+export function toPhaseView(phase: SessionPhase): PhaseView {
+  return { id: phase.id, key: phase.phaseKey, name: findPhase(phase.phaseKey)?.name ?? phase.phaseKey };
 }
 
 export function toMessageView(message: Message): MessageView {

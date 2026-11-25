@@ -1,10 +1,13 @@
 import { PhaseDefinition } from '../catalog/definitions';
 
-/** Why the agent takes a turn. T07 adds the timers. */
-export type TurnTrigger = 'start' | 'user-message' | 'board-change';
+/**
+ * Why the agent takes a turn (spec 005/R7). `phase-start` follows the user's
+ * accept of a phase change (spec 005/R14).
+ */
+export type TurnTrigger = 'start' | 'user-message' | 'phase-start' | 'board-change' | 'silence' | 'phase-timer';
 
 /** Turns the user caused. Every other trigger is an own-initiative turn of the agent. */
-const USER_TRIGGERS: ReadonlySet<TurnTrigger> = new Set<TurnTrigger>(['start', 'user-message']);
+const USER_TRIGGERS: ReadonlySet<TurnTrigger> = new Set<TurnTrigger>(['start', 'user-message', 'phase-start']);
 
 /** True for a turn the agent takes on its own, for example after a board change or silence. */
 export function isOwnInitiative(trigger: TurnTrigger): boolean {
@@ -22,6 +25,8 @@ export interface PlanInput {
   newRequirement?: string;
   /** Expected topics of the task the user has not covered yet. */
   uncoveredTopics?: readonly string[];
+  /** Name of the next phase, when this turn proposes it because the phase time is up (spec 005/R13). */
+  proposedPhase?: string;
 }
 
 /**
@@ -39,7 +44,16 @@ export function interviewHint(input: PlanInput): string {
   const phaseTime =
     phaseMinutes > 0 ? `${phaseMinutes} minutes left in the phase.` : 'The phase time is up.';
   const sessionTime = `${minutesLeft(input.now, input.deadlineAt)} minutes left in the session.`;
-  return [task, focus(input), `Phase: ${input.phase.name}.`, phaseTime, sessionTime].filter(Boolean).join(' ');
+  return [task, focus(input), proposal(input), `Phase: ${input.phase.name}.`, phaseTime, sessionTime]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Code decides the proposal; the interviewer only announces it (architecture.md, "Agent harness"). */
+function proposal(input: PlanInput): string {
+  return input.proposedPhase
+    ? `The phase time is up. Tell the candidate in one short sentence that you propose moving to the next phase, ${input.proposedPhase}, and that they confirm it with the button on the screen.`
+    : '';
 }
 
 /** The one extra instruction of the turn: a new requirement first, else the topics. */
@@ -58,6 +72,11 @@ const turnTasks: Record<TurnTrigger, string> = {
   'user-message': 'React to the last user message. Ask one follow-up question.',
   'board-change':
     'The user changed the board and sent no message since your last turn. If a change is worth a question, ask one short question about it. If not, return an empty "say".',
+  'phase-start':
+    'A new phase starts now. Say in one short sentence what this phase is about and ask its first question. Build on the boards of the earlier phases.',
+  silence:
+    'The user sent no message and made no board change for 60 seconds. Ask one short question that helps them continue.',
+  'phase-timer': 'The time of this phase is up.',
 };
 
 function minutesLeft(now: number, until: number): number {
