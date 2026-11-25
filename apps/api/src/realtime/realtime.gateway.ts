@@ -336,8 +336,11 @@ export class RealtimeGateway
 
   /** Queues the agent voice of a message. The messages of one session are spoken in order. */
   private speak(server: Server, sessionId: string, message: MessageView): void {
+    // Read the speaker switch now: the switch at the time of the message decides its voice (spec 006/R8).
+    const voice = this.textToSpeech.available ? this.sessions.agentVoice(sessionId) : Promise.resolve(undefined);
+    voice.catch(() => undefined);
     const previous = this.speech.get(sessionId) ?? Promise.resolve();
-    const current = previous.then(() => this.sendAgentAudio(server, sessionId, message));
+    const current = previous.then(() => this.sendAgentAudio(server, sessionId, message, voice));
     this.speech.set(sessionId, current);
     void current.finally(() => {
       if (this.speech.get(sessionId) === current) this.speech.delete(sessionId);
@@ -348,12 +351,17 @@ export class RealtimeGateway
    * Sends `agent:audio` when the speaker switch is on (spec 006/R3, R8).
    * When text to speech fails, the text answer stays and no audio plays (spec 006/R7).
    */
-  private async sendAgentAudio(server: Server, sessionId: string, message: MessageView): Promise<void> {
+  private async sendAgentAudio(
+    server: Server,
+    sessionId: string,
+    message: MessageView,
+    voiceAtMessage: Promise<{ enabled: boolean; language: Language } | undefined>,
+  ): Promise<void> {
     if (!this.textToSpeech.available || !message.text.trim()) return;
     // The agent never talks over a user who records (product.md, "Voice"). The text stays.
     if (this.harness.isRecording(sessionId)) return;
     try {
-      const voice = await this.sessions.agentVoice(sessionId);
+      const voice = await voiceAtMessage;
       if (!voice?.enabled) return;
       const { audio, mimeType } = await this.textToSpeech.synthesize(message.text, voice.language);
       server.to(sessionRoom(sessionId)).emit('agent:audio', { messageId: message.id, audio, mimeType });

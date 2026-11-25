@@ -282,9 +282,12 @@ export class SessionsService {
    * The switch is on unless the user turned it off in the live state.
    */
   async agentVoice(sessionId: string): Promise<{ enabled: boolean; language: Language } | undefined> {
-    const session = await this.prisma.session.findUnique({ where: { id: sessionId }, select: { language: true } });
+    // The speaker switch is read at once, so a later switch change cannot overtake this read.
+    const [session, enabled] = await Promise.all([
+      this.prisma.session.findUnique({ where: { id: sessionId }, select: { language: true } }),
+      this.liveStates.getVoiceOutput(sessionId),
+    ]);
     if (!session) return undefined;
-    const enabled = await this.liveStates.getVoiceOutput(sessionId);
     return { enabled: enabled ?? true, language: session.language };
   }
 
