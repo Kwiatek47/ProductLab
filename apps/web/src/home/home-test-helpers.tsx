@@ -68,7 +68,7 @@ export const activeSession: SessionListItem = {
   overallScore: null,
 };
 
-type Route = () => Response;
+type Route = () => Response | Promise<Response>;
 
 /** Stubs fetch with the requests of the home page. `routes` adds or replaces answers. */
 export function stubHome(routes: Record<string, Route> = {}) {

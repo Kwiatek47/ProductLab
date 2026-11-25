@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, vi } from 'vitest';
 import type { Page, SessionListItem, SessionStatus } from '../api';
@@ -35,6 +35,8 @@ function historyItems(): HTMLElement[] {
 
 /** Only the label of a history item: the task list and the filter have the same texts. */
 const LABEL = { selector: '[data-testid="session-label"]' };
+
+const RETRY_S3 = 'POST /api/sessions/s3/evaluation';
 
 /** The home page opened on the "Historia" tab, as after a delete: one history request, no refresh on open. */
 function renderHistory() {
@@ -156,6 +158,139 @@ describe('Home page, tab "Historia" (spec 008/R1, UI)', () => {
     fireEvent.click(await screen.findByRole('link', { name: /Skracacz linków/ }));
 
     expect(await screen.findByText('Sesja s1')).toBeInTheDocument();
+  });
+
+  it('has "Ponów" only next to a failed evaluation (spec 008, "User interface")', async () => {
+    stubHome({ [HISTORY_URL]: () => jsonResponse(200, history([item('s1', 'COMPLETED', 66), item('s3', 'EVALUATION_FAILED')])) });
+    renderHistory();
+    await screen.findByRole('list', { name: 'Historia sesji' });
+
+    const [completed, failed] = historyItems();
+    expect(within(completed!).queryByRole('button', { name: /Ponów/ })).not.toBeInTheDocument();
+    expect(within(failed!).getByText('Ocena nieudana', LABEL)).toBeInTheDocument();
+    expect(within(failed!).getByRole('button', { name: 'Ponów ocenę sesji 1. Skracacz linków' })).toHaveTextContent('Ponów');
+  });
+
+  it('"Ponów" retries the evaluation: the item shows "Oceniamy" and then the result (007/R8)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let retried = false;
+    let afterRetry = 0;
+    const fetch = stubHome({
+      [HISTORY_URL]: () => {
+        if (!retried) return jsonResponse(200, history([item('s3', 'EVALUATION_FAILED')]));
+        afterRetry += 1;
+        return jsonResponse(200, history([afterRetry === 1 ? item('s3', 'EVALUATING') : item('s3', 'COMPLETED', 71)]));
+      },
+      [RETRY_S3]: () => {
+        retried = true;
+        return new Response(null, { status: 202 });
+      },
+    });
+    renderHistory();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Ponów/ }));
+
+    expect(await screen.findByText('Oceniamy', LABEL)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Ponów/ })).not.toBeInTheDocument();
+    expect(fetch.mock.calls.filter(([url]) => url === '/api/sessions/s3/evaluation')).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await screen.findByText('71/100', LABEL)).toBeInTheDocument();
+  });
+
+  it('loads the page again after "Ponów", so the filter "Ocena nieudana" drops the retried item', async () => {
+    let retried = false;
+    stubHome({
+      [HISTORY_URL]: () => jsonResponse(200, history([item('s3', 'EVALUATION_FAILED')])),
+      'GET /api/sessions?page=1&limit=20&status=EVALUATION_FAILED': () =>
+        jsonResponse(200, history(retried ? [] : [item('s3', 'EVALUATION_FAILED')])),
+      [RETRY_S3]: () => {
+        retried = true;
+        return new Response(null, { status: 202 });
+      },
+    });
+    renderHistory();
+    await screen.findByRole('list', { name: 'Historia sesji' });
+    fireEvent.change(screen.getByLabelText('Status sesji'), { target: { value: 'EVALUATION_FAILED' } });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Ponów/ }));
+
+    expect(await screen.findByText('Brak sesji o tym statusie.')).toBeInTheDocument();
+  });
+
+  it('ignores a refresh that was sent before "Ponów", so the old status does not come back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let calls = 0;
+    let answerOldPoll: (response: Response) => void = () => {};
+    stubHome({
+      [HISTORY_URL]: () => {
+        calls += 1;
+        if (calls === 2) return new Promise<Response>((resolve) => (answerOldPoll = resolve));
+        return jsonResponse(200, history([item('s2', 'EVALUATING'), item('s3', calls === 1 ? 'EVALUATION_FAILED' : 'EVALUATING')]));
+      },
+      [RETRY_S3]: () => new Response(null, { status: 202 }),
+    });
+    renderHistory();
+    const retry = await screen.findByRole('button', { name: /Ponów/ });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => expect(calls).toBe(2));
+
+    fireEvent.click(retry);
+    await vi.waitFor(() => expect(calls).toBe(3));
+    await act(() => Promise.resolve(answerOldPoll(jsonResponse(200, history([item('s2', 'EVALUATING'), item('s3', 'EVALUATION_FAILED')])))));
+
+    expect(screen.getAllByText('Oceniamy', LABEL)).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /Ponów/ })).not.toBeInTheDocument();
+  });
+
+  it('shows no error after a 409 (a retry in another tab) and shows the real status', async () => {
+    let calls = 0;
+    stubHome({
+      [HISTORY_URL]: () => {
+        calls += 1;
+        return jsonResponse(200, history([calls === 1 ? item('s3', 'EVALUATION_FAILED') : item('s3', 'COMPLETED', 71)]));
+      },
+      [RETRY_S3]: () =>
+        jsonResponse(409, { statusCode: 409, error: 'Conflict', message: 'Only a failed evaluation can be retried' }),
+    });
+    renderHistory();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Ponów/ }));
+
+    expect(await screen.findByText('71/100', LABEL)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows an error when "Ponów" fails, and the button works again', async () => {
+    stubHome({
+      [HISTORY_URL]: () => jsonResponse(200, history([item('s3', 'EVALUATION_FAILED')])),
+      [RETRY_S3]: () => jsonResponse(500, { statusCode: 500, error: 'Internal Server Error', message: 'x' }),
+    });
+    renderHistory();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Ponów/ }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nie udało się ponowić oceny.');
+    expect(screen.getByRole('button', { name: /Ponów/ })).toBeEnabled();
+  });
+
+  it('blocks the "Ponów" button of each item until its own request ends', async () => {
+    let failA: (response: Response) => void = () => {};
+    stubHome({
+      [HISTORY_URL]: () => jsonResponse(200, history([item('a', 'EVALUATION_FAILED'), item('b', 'EVALUATION_FAILED')])),
+      'POST /api/sessions/a/evaluation': () => new Promise<Response>((resolve) => (failA = resolve)),
+      'POST /api/sessions/b/evaluation': () => new Promise<Response>(() => {}),
+    });
+    renderHistory();
+    await screen.findByRole('list', { name: 'Historia sesji' });
+    const [buttonA, buttonB] = screen.getAllByRole('button', { name: /Ponów/ });
+
+    fireEvent.click(buttonA!);
+    fireEvent.click(buttonB!);
+    await act(() => Promise.resolve(failA(jsonResponse(500, { statusCode: 500, error: 'Internal Server Error', message: 'x' }))));
+
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(buttonA).toBeEnabled();
+    expect(buttonB).toBeDisabled();
   });
 
   it('shows an error when the history cannot be loaded', async () => {

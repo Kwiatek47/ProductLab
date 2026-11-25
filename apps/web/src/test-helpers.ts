@@ -17,7 +17,8 @@ export function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-type Route = () => Response;
+/** A fixed answer, or a promise of one for a request that the test answers later. */
+type Route = () => Response | Promise<Response>;
 
 /**
  * Replaces fetch with fixed answers per "METHOD /path".

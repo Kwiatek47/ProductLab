@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { api, type EvaluationView, type SessionState } from '../api';
+import { api, ApiError, type EvaluationView, type SessionState } from '../api';
 import { languageLabels, levelLabels, modeLabels } from '../labels';
 
 interface SessionResultProps {
@@ -12,8 +12,8 @@ interface SessionResultProps {
 
 /**
  * The end states of the session screen (spec 007, page "Sesja: stany"):
- * 3.2 evaluating, 3.3 result, 3.4 failed (the retry button comes with T16)
- * and 3.5 abandoned. The session page switches between them on `session:status`.
+ * 3.2 evaluating, 3.3 result, 3.4 failed with "Oceń ponownie" and 3.5
+ * abandoned. The session page switches between them on `session:status`.
  */
 export function SessionResult({ state, children }: SessionResultProps) {
   return (
@@ -53,7 +53,7 @@ function HomeLink() {
   );
 }
 
-/** States 3.2, 3.4 and 3.5: a title, a short text and the link home. */
+/** States 3.2, 3.4 and 3.5: a title, a short text and the link home. 3.4 also has "Oceń ponownie". */
 function StatusCard({ sessionId, status }: { sessionId: string; status: SessionState['status'] }) {
   const content =
     status === 'ABANDONED'
@@ -81,11 +81,59 @@ function StatusCard({ sessionId, status }: { sessionId: string; status: SessionS
       )}
       <h1 className="text-2xl font-bold">{content.title}</h1>
       <p className="mt-3 text-slate-700">{content.text}</p>
+      {status === 'EVALUATION_FAILED' ? (
+        <RetryEvaluation sessionId={sessionId} />
+      ) : (
+        <div className="mt-5 flex flex-wrap gap-3">
+          <DetailsLink sessionId={sessionId} />
+          <HomeLink />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/**
+ * "Oceń ponownie" in state 3.4 (spec 007/R8). The screen changes only on the
+ * server's `session:status` (or the state after a reconnect), so a fast
+ * second failure always shows 3.4 again. After 202, or 409 (a retry in
+ * another tab already changed the status), the button stays blocked until
+ * that status comes; this also stops a double click.
+ */
+function RetryEvaluation({ sessionId }: { sessionId: string }) {
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const retry = () => {
+    setSending(true);
+    setFailed(false);
+    api.retryEvaluation(sessionId).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 409) return;
+      setFailed(true);
+      setSending(false);
+    });
+  };
+
+  return (
+    <>
+      {failed && (
+        <p role="alert" className="mt-3 text-sm text-red-700">
+          Nie udało się ponowić oceny. Spróbuj jeszcze raz.
+        </p>
+      )}
       <div className="mt-5 flex flex-wrap gap-3">
+        <button
+          type="button"
+          onClick={retry}
+          disabled={sending}
+          className="rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+        >
+          Oceń ponownie
+        </button>
         <DetailsLink sessionId={sessionId} />
         <HomeLink />
       </div>
-    </section>
+    </>
   );
 }
 
