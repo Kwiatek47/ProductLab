@@ -28,4 +28,10 @@ describe('RequirementsList', () => {
 
     expect(screen.getByText('Agent doda tu nowe wymagania w trakcie sesji.')).toBeInTheDocument();
   });
+
+  it('says that an ended session got no requirements (T25)', () => {
+    render(<RequirementsList phases={startedState.phases} startedAt={startedState.startedAt} requirements={[]} ended />);
+
+    expect(screen.getByText('Brak nowych wymagań w tej sesji.')).toBeInTheDocument();
+  });
 });

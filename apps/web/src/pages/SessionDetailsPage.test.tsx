@@ -71,6 +71,14 @@ describe('Session details (spec 008/R2, "Zobacz rozmowę i tablice")', () => {
     expect(screen.queryByText('Agent nie dodał jeszcze notatek.')).not.toBeInTheDocument();
   });
 
+  it('says that an ended session without requirements got none (T25)', async () => {
+    stubFetch({ [DETAILS_URL]: () => jsonResponse(200, { ...completed, requirements: [] }) });
+    renderDetails();
+
+    expect(await screen.findByText('Brak nowych wymagań w tej sesji.')).toBeInTheDocument();
+    expect(screen.queryByText('Agent doda tu nowe wymagania w trakcie sesji.')).not.toBeInTheDocument();
+  });
+
   it('says that a live session has no notes yet', async () => {
     stubFetch({ [DETAILS_URL]: () => jsonResponse(200, { ...started, observations: [] }) });
     renderDetails();
