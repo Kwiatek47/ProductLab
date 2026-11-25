@@ -55,6 +55,7 @@ class InMemorySession implements InterviewSessions, SessionLifecycle {
       pendingPhaseProposal: this.proposals.length > 0,
       nextProposalAt: 0,
       earlierBoards: [],
+      awaitsPhaseIntro: false,
     });
   }
 
@@ -329,6 +330,17 @@ describe('SessionClock', () => {
       expect(eventTypes()).not.toContain('phase:proposed');
       // Only the silence turn a minute after the phase start.
       expect(llm.requests.length).toBe(calls + 1);
+    });
+
+    it('keeps the phase timer when a user end fails', async () => {
+      session.endSession = () => Promise.reject(new Error('database down'));
+      sessionClock.track('s1', session.deadlineAt, session.phaseEndsAt);
+
+      await expect(sessionClock.end('s1')).rejects.toThrow('database down');
+      clock.advance(5 * MINUTE);
+      await settle();
+
+      expect(eventTypes()).toContain('phase:proposed');
     });
 
     it('returns false and emits nothing when there is no next phase', async () => {

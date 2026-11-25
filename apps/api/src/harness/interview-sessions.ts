@@ -35,6 +35,8 @@ export interface TurnData {
   nextProposalAt: number;
   /** Final boards of the earlier phases, oldest first (spec 005/R8). */
   earlierBoards: { phaseName: string; board: Board }[];
+  /** True in a phase after the first one until the agent spoke in it: the turn must introduce the phase. */
+  awaitsPhaseIntro: boolean;
 }
 
 /** A phase as the user sees it in a proposal (`phase:proposed`). */

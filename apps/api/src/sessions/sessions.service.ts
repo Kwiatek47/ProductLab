@@ -307,6 +307,8 @@ export class SessionsService {
         phaseName: toPhaseView(candidate).name,
         board: readableBoard(boards.get(candidate.id)?.board),
       })),
+      awaitsPhaseIntro:
+        phase.order > 0 && !messages.some((message) => message.sessionPhaseId === phase.id && message.role === 'AGENT'),
     };
   }
 
@@ -322,12 +324,15 @@ export class SessionsService {
 
   /**
    * Takes the waiting proposal of an own session in progress, so the phase
-   * can change (spec 005/R14). 404 for another user's session, 409 when the
-   * session is not in progress or no proposal waits.
+   * can change (spec 005/R14), and returns the proposed phase id. Only one
+   * answer can take it. 404 for another user's session, 409 when the session
+   * is not in progress or no proposal waits.
    */
-  async acceptPhaseProposal(userId: string, sessionId: string): Promise<void> {
+  async acceptPhaseProposal(userId: string, sessionId: string): Promise<string> {
     await this.languageOfRunning(userId, sessionId);
-    if (!(await this.liveStates.takePendingPhase(sessionId))) throw new ConflictException('No phase change proposal');
+    const nextPhaseId = await this.liveStates.takePendingPhase(sessionId);
+    if (!nextPhaseId) throw new ConflictException('No phase change proposal');
+    return nextPhaseId;
   }
 
   /**
@@ -354,34 +359,41 @@ export class SessionsService {
   async startNextPhase(sessionId: string): Promise<StartedPhase | undefined> {
     await this.boards.saveBoards(sessionId);
     const now = this.clock.now();
-    const started = await this.prisma.$transaction(async (tx) => {
-      if ((await lockSession(tx, sessionId)) !== 'IN_PROGRESS') return undefined;
-      const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, include: { phases: true } });
-      const ordered = [...session.phases].sort((a, b) => a.order - b.order);
-      const current = ordered.find((phase) => phase.status === 'ACTIVE');
-      const next = current && ordered.find((phase) => phase.order === current.order + 1);
-      const definition = next && findPhase(next.phaseKey);
-      if (!current || !next || !definition || !session.deadlineAt) return undefined;
-      const endsAt = Math.min(now + definition.timeLimitSeconds * 1000, session.deadlineAt.getTime());
-      await tx.sessionPhase.update({ where: { id: current.id }, data: { status: 'DONE', endedAt: new Date(now) } });
-      const phase = await tx.sessionPhase.update({
-        where: { id: next.id },
-        data: { status: 'ACTIVE', startedAt: new Date(now), endsAt: new Date(endsAt) },
+    // The live state before the change, put back when the transaction fails after it was replaced.
+    let previous: LiveSessionState | undefined;
+    const started = await this.prisma
+      .$transaction(async (tx) => {
+        if ((await lockSession(tx, sessionId)) !== 'IN_PROGRESS') return undefined;
+        const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId }, include: { phases: true } });
+        const ordered = [...session.phases].sort((a, b) => a.order - b.order);
+        const current = ordered.find((phase) => phase.status === 'ACTIVE');
+        const next = current && ordered.find((phase) => phase.order === current.order + 1);
+        const definition = next && findPhase(next.phaseKey);
+        if (!current?.endsAt || !next || !definition || !session.deadlineAt) return undefined;
+        const deadlineAt = session.deadlineAt.getTime();
+        previous = (await this.liveStates.get(sessionId)) ?? {
+          sessionId,
+          currentPhaseId: current.id,
+          currentPhaseOrder: current.order,
+          phaseEndsAt: current.endsAt.getTime(),
+          deadlineAt,
+        };
+        const endsAt = Math.min(now + definition.timeLimitSeconds * 1000, deadlineAt);
+        await tx.sessionPhase.update({ where: { id: current.id }, data: { status: 'DONE', endedAt: new Date(now) } });
+        const phase = await tx.sessionPhase.update({
+          where: { id: next.id },
+          data: { status: 'ACTIVE', startedAt: new Date(now), endsAt: new Date(endsAt) },
+        });
+        // Still under the row lock: a message that waits for the lock (addUserMessage)
+        // reads the new current phase from the live state after the commit.
+        await this.liveStates.save({ sessionId, currentPhaseId: phase.id, currentPhaseOrder: phase.order, phaseEndsAt: endsAt, deadlineAt });
+        return { phase, hasNextPhase: ordered.some((candidate) => candidate.order > next.order) };
+      })
+      .catch(async (error: unknown) => {
+        if (previous) await this.liveStates.save(previous);
+        throw error;
       });
-      return {
-        phase,
-        deadlineAt: session.deadlineAt.getTime(),
-        hasNextPhase: ordered.some((candidate) => candidate.order > next.order),
-      };
-    });
     if (!started) return undefined;
-    await this.liveStates.save({
-      sessionId,
-      currentPhaseId: started.phase.id,
-      currentPhaseOrder: started.phase.order,
-      phaseEndsAt: started.phase.endsAt?.getTime() ?? now,
-      deadlineAt: started.deadlineAt,
-    });
     // A new phase starts without a pause after a decline in the phase before.
     await this.liveStates.saveNextProposalAt(sessionId, undefined);
     await this.liveStates.takePendingPhase(sessionId);

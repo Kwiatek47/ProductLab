@@ -7,6 +7,7 @@ import type { MessageView } from '../sessions/session-views';
 import { HarnessService } from './harness.service';
 import { FALLBACK_SENTENCES, InterviewerNote } from './interviewer';
 import { InterviewSessions, TurnData } from './interview-sessions';
+import { OWN_TURN_SPACING_MS } from './own-turn-triggers';
 
 const start = Date.parse('2026-11-24T10:00:00Z');
 const minuteMs = 60_000;
@@ -32,6 +33,7 @@ class InMemorySessions extends InterviewSessions {
     pendingPhaseProposal: false,
     nextProposalAt: 0,
     earlierBoards: [],
+    awaitsPhaseIntro: false,
   };
   saved: MessageView[] = [];
   proposals: string[] = [];
@@ -52,6 +54,7 @@ class InMemorySessions extends InterviewSessions {
     };
     this.saved.push(message);
     this.turn.messages.push({ role: 'AGENT', text });
+    this.turn.awaitsPhaseIntro = false;
     return Promise.resolve(message);
   }
 
@@ -876,6 +879,58 @@ describe('HarnessService', () => {
 
       expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('A new phase starts now');
       expect(agentTexts()).toEqual(['Teraz ekrany. Od którego zaczniesz?']);
+    });
+
+    it('still introduces the new phase when an own trigger replaces the phase start turn', async () => {
+      await inFirstPhase();
+      sessions.turn.phase = { id: 'p2', key: 'ui' };
+      sessions.turn.awaitsPhaseIntro = true;
+      const slow = deferred<string>();
+      llm.reply(slow.promise, interviewerReply('Teraz ekrany.'));
+      const phaseStart = harness.handle('s1', { type: 'phase-start' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      harness.boardChanged('s1');
+
+      clock.advance(10_000);
+      slow.resolve(interviewerReply('Dropped'));
+      await clock.settle();
+      await phaseStart;
+
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('A new phase starts now');
+      expect(agentTexts()).toEqual(['Teraz ekrany.']);
+    });
+
+    it('sets the phase timer again when it fires a moment before the phase end', async () => {
+      await inFirstPhase();
+      harness.trackPhase('s1', phaseEndsAt);
+      // The timer fires 1 ms early, as a system timer can.
+      sessions.turn.phaseEndsAt = phaseEndsAt + 1;
+
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+      expect(proposedPhases()).toEqual([]);
+      clock.advance(OWN_TURN_SPACING_MS);
+      await clock.settle();
+
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
+    it('sets the phase timer to the end of the pause after a decline, when it fires during the pause', async () => {
+      await inFirstPhase();
+      sessions.turn.nextProposalAt = phaseEndsAt + 3 * minuteMs;
+      harness.trackPhase('s1', phaseEndsAt);
+
+      clock.advance(phaseEndsAt - clock.now());
+      await clock.settle();
+      expect(proposedPhases()).toEqual([]);
+      // The silence turn at 30 seconds runs inside the pause and proposes nothing.
+      clock.advance(1 * minuteMs);
+      await clock.settle();
+      expect(proposedPhases()).toEqual([]);
+      clock.advance(2 * minuteMs);
+      await clock.settle();
+
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
     });
   });
 

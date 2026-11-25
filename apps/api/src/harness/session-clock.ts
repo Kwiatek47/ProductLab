@@ -57,11 +57,12 @@ export class SessionClock implements OnApplicationBootstrap, OnModuleDestroy {
   /**
    * Starts the warning and deadline timers of a session. A warning time that
    * already passed is skipped: the client shows the warning from the deadline.
-   * `phaseEndsAt` starts the phase timer; leave it out for the last phase.
+   * `phaseEndsAt` starts the phase timer. Leave it out for the last phase,
+   * or to keep the phase timer as it is (a retry after a failed end).
    */
   track(sessionId: string, deadlineAt: number, phaseEndsAt?: number): void {
     this.cancel(sessionId);
-    this.harness.trackPhase(sessionId, phaseEndsAt);
+    if (phaseEndsAt !== undefined) this.harness.trackPhase(sessionId, phaseEndsAt);
     const handles: TimerHandle[] = [];
     const now = this.clock.now();
     const warningAt = deadlineAt - WARNING_BEFORE_DEADLINE_MS;

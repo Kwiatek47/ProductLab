@@ -210,8 +210,16 @@ export class RealtimeGateway
       const { accept } = await validatePayload(PhaseRespondDto, payload);
       const userId = socket.data.auth.user.id;
       if (accept) {
-        await this.sessions.acceptPhaseProposal(userId, sessionId);
-        if (!(await this.sessionClock.changePhase(sessionId))) throw new ConflictException('Session is not in progress');
+        const nextPhaseId = await this.sessions.acceptPhaseProposal(userId, sessionId);
+        let changed: boolean;
+        try {
+          changed = await this.sessionClock.changePhase(sessionId);
+        } catch (error) {
+          // The phase did not change: the proposal waits again, so the user can answer again.
+          await this.sessions.proposePhase(sessionId, nextPhaseId);
+          throw error;
+        }
+        if (!changed) throw new ConflictException('Session is not in progress');
       } else {
         this.harness.trackPhase(sessionId, await this.sessions.declinePhaseProposal(userId, sessionId));
       }

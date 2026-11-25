@@ -6,6 +6,7 @@ import { seedTasks } from '../src/catalog/seed-tasks';
 import { SessionClock } from '../src/harness/session-clock';
 import { FakeLlmClient, interviewerReply } from '../src/llm/fake-llm.client';
 import { PrismaService } from '../src/prisma/prisma.service';
+import { SessionsService } from '../src/sessions/sessions.service';
 import { createTestApp, FakeClock, FixedRandom } from './test-app';
 import { registerUser, TestUser } from './users';
 
@@ -259,6 +260,23 @@ describe('Phase changes and silence over WebSocket (real PostgreSQL and Redis, f
       expect(await proposed).toMatchObject({ nextPhase: { key: 'ui' } });
       const joined = await send<StateData>(socket, 'session:join', { sessionId });
       expect(joined.data?.pendingPhaseProposal).toMatchObject({ nextPhase: { key: 'ui' } });
+    });
+
+    it('keeps the proposal when the phase change fails, so the user can accept again', async () => {
+      const { socket } = await startedSession();
+      await untilFirstPhaseEnds(socket);
+      const sessions = app.get(SessionsService);
+      const failure = jest.spyOn(sessions, 'startNextPhase').mockRejectedValueOnce(new Error('database down'));
+
+      const failed = await send<StateData>(socket, 'phase:respond', { accept: true });
+      failure.mockRestore();
+      const question = agentMessage(socket);
+      const retried = await send<StateData>(socket, 'phase:respond', { accept: true });
+      await question;
+
+      expect(failed).toMatchObject({ ok: false, error: { code: 'INTERNAL_ERROR' } });
+      expect(retried.ok).toBe(true);
+      expect(retried.data?.phases.map((phase) => phase.status)).toEqual(['DONE', 'ACTIVE', 'PENDING']);
     });
 
     it('gives INVALID_STATE without a pending proposal, and VALIDATION_FAILED for a bad payload', async () => {

@@ -29,6 +29,7 @@ const turn: TurnData = {
   pendingPhaseProposal: false,
   nextProposalAt: 0,
   earlierBoards: [],
+  awaitsPhaseIntro: false,
 };
 
 function allText(request: ReturnType<typeof buildInterviewerRequest>): string {

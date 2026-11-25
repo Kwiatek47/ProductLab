@@ -93,10 +93,6 @@ export class HarnessService {
     this.ownTurns.phaseEndsAt(sessionId, phaseEndsAt);
   }
 
-  /** Starts the silence time without a turn, for example after an API restart. */
-  userActive(sessionId: string): void {
-    this.ownTurns.userActive(sessionId);
-  }
 
   /**
    * Drops the turn that runs or waits (its answer is not shown) and runs
@@ -166,8 +162,14 @@ export class HarnessService {
       const proposal = phaseProposal(turn, now);
       // An own turn with nothing new on the board, for example after a move only, makes no call.
       if (trigger === 'board-change' && !proposal && boardChanges(turn.board, previous).length === 0) return;
-      // The phase timer turn only proposes: nothing to do when no proposal is due.
-      if (trigger === 'phase-timer' && !proposal) return;
+      // The phase timer turn only proposes. When it came early, or during the pause after a decline, it waits.
+      if (trigger === 'phase-timer' && !proposal) {
+        if (turn.nextPhase && !turn.pendingPhaseProposal) {
+          const retryAt = Math.max(turn.phaseEndsAt, turn.nextProposalAt);
+          if (retryAt > now) this.ownTurns.phaseEndsAt(sessionId, retryAt);
+        }
+        return;
+      }
 
       const release = dueRequirement({
         now,
@@ -295,12 +297,13 @@ function phaseProposal(turn: TurnData, now: number): PhaseView | undefined {
 /**
  * What the turn must do. A newer event aborts the running turn, so an own
  * trigger (board change, silence, phase timer) can replace the turn of the
- * first question or of a user message.
- * The newer turn then still asks or answers (spec 005/R7).
+ * first question, of a user message or of a new phase.
+ * The newer turn then still asks, answers or introduces (spec 005/R7).
  */
 function effectiveTrigger(trigger: TurnTrigger, turn: TurnData): TurnTrigger {
   if (!isOwnInitiative(trigger)) return trigger;
   if (!turn.messages.some((message) => message.role === 'AGENT')) return 'start';
   if (turn.messages.at(-1)?.role === 'USER') return 'user-message';
+  if (turn.awaitsPhaseIntro) return 'phase-start';
   return trigger;
 }
