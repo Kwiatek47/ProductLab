@@ -15,17 +15,26 @@ import {
 import '@xyflow/react/dist/style.css';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  BLOCK_KINDS,
+  blockLabel,
   BOARD_LIMITS,
   elementLabel,
   freePosition,
   newElementId,
+  newNodeData,
+  nodeText,
   palettes,
+  SCREEN_TYPE,
   toWireBoard,
+  type BlockKind,
   type Board,
   type BoardEdge,
   type BoardNode,
+  type BoardNodeData,
+  type ScreenBlock,
 } from '../board';
 import { SocketError } from '../session-socket';
+import { PHONE_QUERY, useMediaQuery } from '../use-media-query';
 
 /** Payload of `board:update` (docs/api.md). */
 export interface BoardUpdate extends Board {
@@ -35,15 +44,20 @@ export interface BoardUpdate extends Board {
 
 export interface BoardPanelProps {
   phase: { id: string; key: string; name: string; board: Board; boardVersion: number };
-  /** Ended session or a phase that is not current: pan and zoom only (spec 004/R3, R8). */
+  /** Ended session or a phase that is not current: pan and zoom only (spec 004/R3, R8). Always on a phone. */
   readOnly: boolean;
   /** Sends `board:update`. Rejects with SocketError. */
   send: (update: BoardUpdate) => Promise<unknown>;
   /** Joins again and returns the server's board of this phase (after STALE_BOARD_VERSION). */
   reload: () => Promise<{ board: Board; boardVersion: number } | undefined>;
+  /**
+   * Gets a function that sends the unsent changes at once and resolves when
+   * the server has them, for example before the phase changes (spec 004/R6).
+   */
+  syncRef?: { current?: () => Promise<void> };
 }
 
-type ElementNode = Node<{ text: string }>;
+type ElementNode = Node<BoardNodeData>;
 
 /** The board sends its state this long after the last change (spec 004/R4). */
 export const SYNC_DELAY_MS = 500;
@@ -59,7 +73,17 @@ function ElementNodeView({ data, type, selected }: NodeProps<ElementNode>) {
     >
       <Handle type="target" position={Position.Left} className="!h-2.5 !w-2.5 !bg-slate-500" />
       <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{elementLabel(type)}</p>
-      <p className="break-words text-sm text-slate-900">{data.text}</p>
+      <p className="break-words text-sm text-slate-900">{nodeText(data)}</p>
+      {type === SCREEN_TYPE && (
+        <ol aria-label="Bloki" className="mt-1 space-y-1 text-left">
+          {(data.blocks ?? []).map((block, index) => (
+            <li key={index} className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-xs">
+              <span className="font-medium text-slate-500">{blockLabel(block.kind)}</span>
+              {block.text && <span className="block break-words text-slate-800">{block.text}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
       <Handle type="source" position={Position.Right} className="!h-2.5 !w-2.5 !bg-indigo-600" />
     </div>
   );
@@ -73,7 +97,7 @@ const nodeTypes: NodeTypes = Object.fromEntries(
 );
 
 function toNodes(board: Board): ElementNode[] {
-  return board.nodes.map((node: BoardNode) => ({ ...node, data: { text: node.data.text } }));
+  return board.nodes.map((node: BoardNode) => ({ ...node, data: { ...node.data } }));
 }
 
 function toEdges(board: Board): Edge[] {
@@ -84,7 +108,16 @@ function edgeLabel(edge: Edge | undefined): string {
   return typeof edge?.label === 'string' ? edge.label : '';
 }
 
-type Editing = { kind: 'node' | 'edge'; id: string; value: string };
+/** What the edit field changes: a node text or screen title, an edge label, or one block of a screen. */
+type Editing =
+  | { kind: 'node' | 'edge'; id: string; value: string }
+  | { kind: 'block'; id: string; index: number; value: string };
+
+function editLabel(editing: Editing, screen: boolean): string {
+  if (editing.kind === 'block') return 'Tekst bloku';
+  if (editing.kind === 'edge') return 'Etykieta połączenia';
+  return screen ? 'Tytuł ekranu' : 'Tekst elementu';
+}
 
 /**
  * The board of one phase, artboard "3. Sesja" (spec 004, "User interface"):
@@ -92,10 +125,14 @@ type Editing = { kind: 'node' | 'edge'; id: string; value: string };
  * its full state 0.5 s after the last change, one update at a time, and
  * reloads from the server after STALE_BOARD_VERSION.
  */
-export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
+export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload, syncRef }: BoardPanelProps) {
+  // Below 768 px the board is only for viewing (spec 004/R8).
+  const phone = useMediaQuery(PHONE_QUERY);
+  const readOnly = readOnlyProp || phone;
   const [nodes, setNodes] = useState<ElementNode[]>(() => toNodes(phase.board));
   const [edges, setEdges] = useState<Edge[]>(() => toEdges(phase.board));
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [choosingBlock, setChoosingBlock] = useState(false);
   const [syncError, setSyncError] = useState(false);
   // Fit a loaded board once. An empty board keeps the default view, so new nodes appear top left.
   const [fitOnLoad] = useState(phase.board.nodes.length > 0);
@@ -107,8 +144,11 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   const serverBoard = useRef(JSON.stringify(toWireBoard(nodes, edges)));
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const inFlight = useRef(false);
+  /** The send in flight, or a resolved promise. It never rejects. */
+  const pending = useRef<Promise<void>>(Promise.resolve());
   const unmounted = useRef(false);
-  const readOnlyRef = useRef(readOnly);
+  // Only the session state stops sending: a change made just before a phone layout still goes out.
+  const readOnlyRef = useRef(readOnlyProp);
   const flushRef = useRef<() => void>(() => {});
 
   const schedule = useCallback(() => {
@@ -132,7 +172,7 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
     const next = version.current + 1;
     inFlight.current = true;
     let sent = false;
-    send({ phaseId: phase.id, version: next, ...board })
+    pending.current = send({ phaseId: phase.id, version: next, ...board })
       .then(() => {
         version.current = next;
         serverBoard.current = json;
@@ -154,7 +194,8 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
         // Changes made during a successful request go out now.
         const changed = JSON.stringify(toWireBoard(latest.current.nodes, latest.current.edges)) !== serverBoard.current;
         if (sent && changed && !unmounted.current) schedule();
-      });
+      })
+      .then(() => undefined);
   }, [phase.id, send, reload, replaceBoard, schedule]);
 
   useEffect(() => {
@@ -162,14 +203,28 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   }, [flush]);
 
   useEffect(() => {
+    if (!syncRef) return;
+    syncRef.current = async () => {
+      // A send in flight ends first; then the changes made since go out without the delay.
+      await pending.current;
+      clearTimeout(timer.current);
+      flushRef.current();
+      await pending.current;
+    };
+    return () => {
+      syncRef.current = undefined;
+    };
+  }, [syncRef]);
+
+  useEffect(() => {
     latest.current = { nodes, edges };
-    readOnlyRef.current = readOnly;
-    if (readOnly) {
+    readOnlyRef.current = readOnlyProp;
+    if (readOnlyProp) {
       clearTimeout(timer.current);
       return;
     }
     if (JSON.stringify(toWireBoard(nodes, edges)) !== serverBoard.current) schedule();
-  }, [nodes, edges, readOnly, schedule]);
+  }, [nodes, edges, readOnlyProp, schedule]);
 
   useEffect(() => {
     unmounted.current = false;
@@ -182,13 +237,29 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   const selectedNode = nodes.find((node) => node.selected);
   const selectedEdge = selectedNode ? undefined : edges.find((edge) => edge.selected);
   const palette = palettes[phase.key] ?? [];
+  const hasScreens = palette.some((item) => item.type === SCREEN_TYPE);
+  const selectedScreen = selectedNode?.type === SCREEN_TYPE ? selectedNode : undefined;
+  const canAddBlock = selectedScreen !== undefined && (selectedScreen.data.blocks ?? []).length < BOARD_LIMITS.blocks;
 
   const addNode = (type: string, label: string) => {
     setNodes((current) => [
       ...current.map((node) => ({ ...node, selected: false })),
-      { id: newElementId('n'), type, position: freePosition(current), data: { text: label }, selected: true },
+      { id: newElementId('n'), type, position: freePosition(current), data: newNodeData(type, label), selected: true },
     ]);
     setEdges((current) => current.map((edge) => ({ ...edge, selected: false })));
+  };
+
+  /** Changes the blocks of one screen. */
+  const updateBlocks = (id: string, change: (blocks: ScreenBlock[]) => ScreenBlock[]) => {
+    setNodes((current) =>
+      current.map((node) => (node.id === id ? { ...node, data: { ...node.data, blocks: change(node.data.blocks ?? []) } } : node)),
+    );
+  };
+
+  /** "Blok": adds a block of the chosen kind at the end of the selected screen (spec 004, "User interface"). */
+  const addBlock = (kind: BlockKind, label: string) => {
+    if (selectedScreen && canAddBlock) updateBlocks(selectedScreen.id, (blocks) => [...blocks, { kind, text: label }]);
+    setChoosingBlock(false);
   };
 
   const onConnect = (connection: Connection) => {
@@ -203,10 +274,8 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   };
 
   const startEditing = (kind: 'node' | 'edge', id: string) => {
-    const value =
-      kind === 'node'
-        ? (nodes.find((node) => node.id === id)?.data.text ?? '')
-        : edgeLabel(edges.find((edge) => edge.id === id));
+    const node = nodes.find((candidate) => candidate.id === id);
+    const value = kind === 'node' ? (node ? nodeText(node.data) : '') : edgeLabel(edges.find((edge) => edge.id === id));
     // A double click may come before the selection: the edited element is the selected one.
     setNodes((current) => current.map((node) => ({ ...node, selected: kind === 'node' && node.id === id })));
     setEdges((current) => current.map((edge) => ({ ...edge, selected: kind === 'edge' && edge.id === id })));
@@ -217,8 +286,17 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
     event.preventDefault();
     if (!editing) return;
     const value = editing.value.slice(0, BOARD_LIMITS.text);
-    if (editing.kind === 'node') {
-      setNodes((current) => current.map((node) => (node.id === editing.id ? { ...node, data: { text: value } } : node)));
+    if (editing.kind === 'block') {
+      const { index } = editing;
+      updateBlocks(editing.id, (blocks) => blocks.map((block, at) => (at === index ? { ...block, text: value } : block)));
+    } else if (editing.kind === 'node') {
+      setNodes((current) =>
+        current.map((node) =>
+          node.id !== editing.id
+            ? node
+            : { ...node, data: node.type === SCREEN_TYPE ? { ...node.data, title: value } : { text: value } },
+        ),
+      );
     } else {
       setEdges((current) =>
         current.map((edge) => (edge.id === editing.id ? { ...edge, label: value.trim() === '' ? undefined : value } : edge)),
@@ -238,7 +316,7 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
   };
 
   const selectedName = selectedNode
-    ? `${elementLabel(selectedNode.type ?? '')}: ${selectedNode.data.text || '(bez tekstu)'}`
+    ? `${elementLabel(selectedNode.type ?? '')}: ${nodeText(selectedNode.data) || '(bez tekstu)'}`
     : selectedEdge
       ? `Połączenie${edgeLabel(selectedEdge) ? `: ${edgeLabel(selectedEdge)}` : ''}`
       : '';
@@ -250,49 +328,82 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
           Tablica · {phase.name}
         </h2>
         {!readOnly && <p className="text-sm text-slate-500">Strzałki rysujesz od kropki do kropki.</p>}
+        {phone && !readOnlyProp && <p className="text-sm text-slate-500">Na telefonie tablica jest tylko do podglądu.</p>}
       </div>
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {!readOnly && (
-          <ul
-            aria-label="Paleta"
-            className="flex flex-wrap gap-2 border-b border-slate-200 p-3 sm:w-36 sm:flex-col sm:flex-nowrap sm:border-b-0 sm:border-r"
-          >
-            {palette.map((item) => (
-              <li key={item.type}>
-                <button
-                  type="button"
-                  disabled={nodes.length >= BOARD_LIMITS.nodes}
-                  onClick={() => addNode(item.type, item.label)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-left text-sm hover:border-indigo-500 hover:bg-indigo-50 disabled:opacity-50"
-                >
-                  {item.label}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div className="flex flex-col gap-2 border-b border-slate-200 p-3 sm:w-36 sm:border-b-0 sm:border-r">
+            <ul aria-label="Paleta" className="flex flex-wrap gap-2 sm:flex-col sm:flex-nowrap">
+              {palette.map((item) => (
+                <li key={item.type}>
+                  <button
+                    type="button"
+                    disabled={nodes.length >= BOARD_LIMITS.nodes}
+                    onClick={() => addNode(item.type, item.label)}
+                    className="w-full rounded-md border border-slate-300 px-3 py-1.5 text-left text-sm hover:border-indigo-500 hover:bg-indigo-50 disabled:opacity-50"
+                  >
+                    {item.label}
+                  </button>
+                </li>
+              ))}
+              {hasScreens && (
+                <li>
+                  <button
+                    type="button"
+                    disabled={!canAddBlock}
+                    aria-expanded={choosingBlock && canAddBlock}
+                    title={canAddBlock ? undefined : 'Zaznacz ekran, żeby dodać blok (najwyżej 8).'}
+                    onClick={() => setChoosingBlock((open) => !open)}
+                    className="w-full rounded-md border border-dashed border-slate-400 px-3 py-1.5 text-left text-sm hover:border-indigo-500 hover:bg-indigo-50 disabled:opacity-50"
+                  >
+                    Blok
+                  </button>
+                </li>
+              )}
+            </ul>
+            {choosingBlock && canAddBlock && (
+              <ul aria-label="Rodzaj bloku" className="flex flex-wrap gap-1 sm:flex-col">
+                {BLOCK_KINDS.map((item) => (
+                  <li key={item.kind}>
+                    <button
+                      type="button"
+                      onClick={() => addBlock(item.kind, item.label)}
+                      className="w-full rounded-md bg-slate-100 px-2 py-1 text-left text-xs hover:bg-indigo-100"
+                    >
+                      {item.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
         )}
         <div className="relative min-h-[24rem] flex-1 lg:min-h-[28rem]">
-          <ReactFlow<ElementNode, Edge>
-            nodes={nodes}
-            edges={edges}
-            nodeTypes={nodeTypes}
-            onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
-            onEdgesChange={(changes) => setEdges((current) => changes.applyTo(current))}
-            onConnect={onConnect}
-            onNodeDoubleClick={(_event, node) => !readOnly && startEditing('node', node.id)}
-            onEdgeDoubleClick={(_event, edge) => !readOnly && startEditing('edge', edge.id)}
-            nodesDraggable={!readOnly}
-            nodesConnectable={!readOnly}
-            elementsSelectable={!readOnly}
-            deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
-            zoomOnDoubleClick={false}
-            fitView={fitOnLoad}
-            fitViewOptions={{ maxZoom: 1 }}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background />
-            <Controls showInteractive={false} />
-          </ReactFlow>
+          {/* React Flow takes 100% of its parent. A percentage height of a flex item in a column
+              resolves to 0, so React Flow fills this absolute box instead. */}
+          <div className="absolute inset-0">
+            <ReactFlow<ElementNode, Edge>
+              nodes={nodes}
+              edges={edges}
+              nodeTypes={nodeTypes}
+              onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
+              onEdgesChange={(changes) => setEdges((current) => changes.applyTo(current))}
+              onConnect={onConnect}
+              onNodeDoubleClick={(_event, node) => !readOnly && startEditing('node', node.id)}
+              onEdgeDoubleClick={(_event, edge) => !readOnly && startEditing('edge', edge.id)}
+              nodesDraggable={!readOnly}
+              nodesConnectable={!readOnly}
+              elementsSelectable={!readOnly}
+              deleteKeyCode={readOnly ? null : ['Backspace', 'Delete']}
+              zoomOnDoubleClick={false}
+              fitView={fitOnLoad}
+              fitViewOptions={{ maxZoom: 1 }}
+              proOptions={{ hideAttribution: true }}
+            >
+              <Background />
+              <Controls showInteractive={false} />
+            </ReactFlow>
+          </div>
           {nodes.length === 0 && (
             <p className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-slate-500">
               {readOnly ? 'Pusta tablica.' : 'Pusta tablica. Kliknij element w palecie, żeby go dodać.'}
@@ -305,7 +416,7 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
           {editing ? (
             <form onSubmit={saveEditing} className="flex flex-wrap items-center gap-2">
               <label htmlFor="board-edit" className="sr-only">
-                {editing.kind === 'node' ? 'Tekst elementu' : 'Etykieta połączenia'}
+                {editLabel(editing, selectedScreen !== undefined)}
               </label>
               <input
                 id="board-edit"
@@ -350,6 +461,37 @@ export function BoardPanel({ phase, readOnly, send, reload }: BoardPanelProps) {
                 Usuń
               </button>
             </div>
+          )}
+          {selectedScreen && (
+            <ol aria-label="Bloki ekranu" className="mt-2 space-y-1">
+              {(selectedScreen.data.blocks ?? []).map((block, index) => (
+                <li key={index} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-slate-600">
+                    {index + 1}. {blockLabel(block.kind)}
+                    {block.text ? `: ${block.text}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Edytuj blok ${index + 1}`}
+                    onClick={() => setEditing({ kind: 'block', id: selectedScreen.id, index, value: block.text })}
+                    className="rounded-md border border-slate-300 px-2 py-0.5 text-xs hover:bg-slate-100"
+                  >
+                    Edytuj
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Usuń blok ${index + 1}`}
+                    onClick={() => {
+                      updateBlocks(selectedScreen.id, (blocks) => blocks.filter((_, at) => at !== index));
+                      setEditing(null);
+                    }}
+                    className="rounded-md border border-red-300 px-2 py-0.5 text-xs text-red-700 hover:bg-red-50"
+                  >
+                    Usuń
+                  </button>
+                </li>
+              ))}
+            </ol>
           )}
         </div>
       )}

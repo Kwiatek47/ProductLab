@@ -1,4 +1,4 @@
-import type { Board, BoardEdge, BoardNode } from '../sessions/board';
+import type { Board, BoardEdge, BoardNode, ScreenBlock } from '../sessions/board';
 import { boardChanges, describeBoard } from './board-translator';
 
 function node(id: string, type: string, text: string, x = 0): BoardNode {
@@ -62,6 +62,50 @@ describe('describeBoard', () => {
     const text = describeBoard(board, { nodes: [], edges: [] });
 
     expect(text).toContain('Changes since your last turn:\n- added client "Mobile app"');
+  });
+});
+
+describe('UI screens (spec 004/R2)', () => {
+  function screen(id: string, title: string, blocks: ScreenBlock[]): BoardNode {
+    return { id, type: 'screen', position: { x: 0, y: 0 }, data: { title, blocks } };
+  }
+
+  const uiBoard: Board = {
+    nodes: [
+      screen('s1', 'Mapa', [
+        { kind: 'map', text: 'Mapa miasta' },
+        { kind: 'button', text: ' Zarezerwuj ' },
+        { kind: 'legend', text: '' },
+      ]),
+      screen('s2', ' ', []),
+    ],
+    edges: [edge('e1', 's1', 's2', 'klik')],
+  };
+
+  it('names a screen by its title and lists its blocks in order', () => {
+    const text = describeBoard(uiBoard, uiBoard);
+
+    expect(text).toContain('- screen: "Mapa", (screen without text)');
+    expect(text).toContain(
+      ['Screens and their blocks:', '- "Mapa": map "Mapa miasta", button "Zarezerwuj", legend', '- (screen without text): no blocks'].join('\n'),
+    );
+    expect(text).toContain('- "Mapa" -> (screen without text) (klik)');
+  });
+
+  it('reports a changed title and changed blocks of a screen', () => {
+    const previous: Board = { nodes: [screen('s1', 'Start', [{ kind: 'map', text: 'Mapa miasta' }])], edges: [] };
+    const current: Board = { nodes: [uiBoard.nodes[0]!], edges: [] };
+
+    expect(boardChanges(current, previous)).toEqual([
+      'changed text of screen "Start" to "Mapa"',
+      'changed blocks of screen "Mapa" to: map "Mapa miasta", button "Zarezerwuj", legend',
+    ]);
+  });
+
+  it('reports nothing for a screen that only moved', () => {
+    const moved: Board = { ...uiBoard, nodes: uiBoard.nodes.map((item) => ({ ...item, position: { x: 40, y: 40 } })) };
+
+    expect(boardChanges(moved, uiBoard)).toEqual([]);
   });
 });
 
