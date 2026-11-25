@@ -73,6 +73,13 @@ describe('BoardPanel', () => {
     ]);
   });
 
+  it('keeps the board light when the system uses dark mode, like the rest of the app (T25)', () => {
+    renderBoard();
+
+    // React Flow follows prefers-color-scheme unless the light mode is forced: the board was black in dark mode.
+    expect(document.querySelector('.react-flow')).toHaveClass('light');
+  });
+
   it('adds a node from the palette and sends the board 0.5 s after the change, with the next version', async () => {
     renderBoard(emptyBoard, 3);
 

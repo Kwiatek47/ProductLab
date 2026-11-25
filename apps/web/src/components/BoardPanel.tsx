@@ -404,6 +404,8 @@ export function BoardPanel({ phase, readOnly: readOnlyProp, send, reload, syncRe
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              // The app has no dark mode; without this React Flow turns the board black in a dark system theme.
+              forceColorMode="light"
               onNodesChange={(changes) => setNodes((current) => changes.applyTo(current))}
               onEdgesChange={(changes) => setEdges((current) => changes.applyTo(current))}
               onConnect={onConnect}
