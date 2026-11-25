@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res, UseGuards } from '@nestjs/common';
 import { IncomingMessage, ServerResponse } from 'node:http';
+import { NoInput } from '../common/validation';
 import type { PublicUser } from '../users/users.service';
 import { LoginDto, RegisterDto } from './auth.dto';
 import type { Authenticated } from './auth.service';
@@ -40,6 +41,7 @@ export class AuthController {
   @Public()
   @Post('logout')
   @HttpCode(204)
+  @NoInput('body', 'query')
   async logout(
     @Req() request: IncomingMessage,
     @Res({ passthrough: true }) response: ServerResponse,
@@ -49,6 +51,7 @@ export class AuthController {
   }
 
   @Get('me')
+  @NoInput('query')
   me(@CurrentAuth() auth: Authenticated): PublicUser {
     return auth.user;
   }

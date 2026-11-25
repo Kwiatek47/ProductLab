@@ -153,8 +153,9 @@ export class RealtimeGateway
 
   /** Starts the conversation; the agent asks its first question (spec 005/R2). */
   @SubscribeMessage('session:start')
-  start(@ConnectedSocket() socket: AuthenticatedSocket): Promise<Ack<LiveSessionView>> {
+  start(@ConnectedSocket() socket: AuthenticatedSocket, @MessageBody() payload: unknown): Promise<Ack<LiveSessionView>> {
     return acknowledge(async () => {
+      validateNoPayload(payload);
       const sessionId = joinedSession(socket);
       const state = await this.sessions.start(socket.data.auth.user.id, sessionId);
       this.bus.publish(sessionId, { type: 'session:status', payload: { status: state.status } });
@@ -291,12 +292,16 @@ export class RealtimeGateway
     });
   }
 
-  /** The user pressed or released "Mów". While recording, the agent takes no own-initiative turn (spec 006/R5). */
+  /**
+   * The user pressed or released "Mów". While recording, the agent takes no own-initiative turn (spec 006/R5).
+   * Only in IN_PROGRESS, else INVALID_STATE.
+   */
   @SubscribeMessage('voice:recording')
   setRecording(@ConnectedSocket() socket: AuthenticatedSocket, @MessageBody() payload: unknown): Promise<Ack<void>> {
     return acknowledge(async () => {
       const sessionId = joinedSession(socket);
       const { active } = await validatePayload(VoiceRecordingDto, payload);
+      await this.sessions.languageOfRunning(socket.data.auth.user.id, sessionId);
       if (active) {
         socket.data.recording = { startedBeforeThinking: !this.harness.isThinking(sessionId) };
         this.harness.setRecording(sessionId, true);

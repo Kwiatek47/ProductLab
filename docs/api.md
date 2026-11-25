@@ -20,7 +20,8 @@ REST handles resources. WebSocket handles only the live session.
 }
 ```
 
-- Lists are paginated with `?page=1&limit=20`. The response is `{ items, total, page, limit }`.
+- Lists are paginated with `?page=1&limit=20`. The response is `{ items, total, page, limit }`. `page` is 1 to 10000 in every list.
+- Unknown fields are rejected with 400 and one `details` entry per field (message `is not allowed`). This also applies to endpoints that take no body or no query: a body field on `POST /api/auth/logout` or `POST /api/sessions/:id/evaluation`, and a query parameter on `POST /api/auth/logout`, `GET /api/auth/me`, `GET /api/progress`, `GET /api/sessions/:id`, `GET /api/sessions/:id/evaluation` or `POST /api/sessions/:id/evaluation`.
 
 ## REST API
 
@@ -65,7 +66,7 @@ Bodies:
 - `POST /api/auth/register` takes `{ email, password, displayName }`. Email is a valid email, stored in lower case. Password has 8 to 72 characters. Display name has 1 to 40 characters and is not only spaces.
 - `POST /api/auth/login` takes `{ email, password }`.
 - `PUT /api/users/me` takes `{ displayName, defaultLanguage }` (spec 001/R8). Both fields are required. Display name has the register rules. `defaultLanguage` is `PL` or `EN`; another value gives 400 with the message `must be PL or EN`. The response 200 is the user, as in `GET /api/auth/me`.
-- `DELETE /api/users/me` (spec 001/R9, R12) deletes the user and, in cascade, all their sessions and everything below them. Then it stops their live sessions, deletes their Redis entries (`live-session:<id>` and `live-board:<id>`) and ends all their login sessions, which closes their WebSocket connections (`disconnect` with `io server disconnect`). The response 204 clears the cookie with `Max-Age=0`. The only user with the role `ADMIN` gets 409 with message `The only admin cannot delete the account`, and nothing is deleted.
+- `DELETE /api/users/me` (spec 001/R9, R12) deletes the user and, in cascade, all their sessions and everything below them. Then it stops their live sessions, deletes their live keys in Redis (`live-session:<id>`, `live-session:<id>:voice-output`, `live-session:<id>:phase-proposal`, `live-session:<id>:next-proposal-at`, `live-board:<id>` and `live-session-topics:<id>`), deletes their cache entries (`cache:progress:<userId>`, `cache:available-tasks:<userId>`) and the admin task lists, and ends all their login sessions, which closes their WebSocket connections (`disconnect` with `io server disconnect`). The response 204 clears the cookie with `Max-Age=0`. The only user with the role `ADMIN` gets 409 with message `The only admin cannot delete the account`, and nothing is deleted.
 - Register (201), login (200) and `GET /api/auth/me` (200) return the user: `{ id, email, displayName, role, defaultLanguage }`. `role` is `USER` or `ADMIN`, `defaultLanguage` is `PL` or `EN`.
 - Login with a wrong email or a wrong password returns the same 401: message `Wrong email or password`.
 - A protected endpoint without a valid login session returns 401 with message `Login required`.
@@ -119,7 +120,7 @@ All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` r
 Admin task catalog (spec 002/R3, R6, R7):
 - A logged-in user without the `ADMIN` role gets 403 with message `Role ADMIN required`. The role check runs before the body is validated and before the task is looked up.
 - Admin task item: `{ id, number, title, text, modes, level, expectedTopics, plannedRequirements, archived, createdAt, updatedAt, sessionCount, averageScore }`. `averageScore` is the average overall score of all results on the task (all users), rounded to an integer, or null when the task has no result. Sessions without a result do not count.
-- `GET /api/tasks` query: `mode` (a mode key), `level`, `archived` (`true` or `false`; without it the list has both), `search` (part of the title, any letter case, up to 120 characters), `page` (default 1), `limit` (1 to 100, default 20). Response: `{ items, total, page, limit }`, items ordered by `number`. An unknown query parameter gives 400.
+- `GET /api/tasks` query: `mode` (a mode key), `level`, `archived` (`true` or `false`; without it the list has both), `search` (part of the title, any letter case, up to 120 characters), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). Response: `{ items, total, page, limit }`, items ordered by `number`. An unknown query parameter gives 400.
 - `POST /api/tasks` body: `{ title, text, modes, level, expectedTopics, plannedRequirements }`. `title` has 3 to 120 characters, `text` 10 to 2000, neither only spaces. `modes` has 1 or more different mode keys from `GET /api/modes`. `expectedTopics` has 1 to 10 items of 1 to 100 characters. `plannedRequirements` has 3 to 4 items of 10 to 300 characters. Response 201: the admin task item.
 - `PUT /api/tasks/:id` body: any of the `POST` fields with the same rules, plus `archived` (boolean). A field that is sent must be valid; `null` is not allowed. `{ "archived": false }` restores an archived task. Response 200: the admin task item.
 - `DELETE /api/tasks/:id` sets `archived` to true. The task stays in the database, and old sessions keep it. An archived task is never drawn for a session and is not in `GET /api/tasks/available`.
@@ -257,12 +258,12 @@ Library: Socket.IO. NestJS supports it directly. Reconnection and delivery ackno
 | Event | Payload | What it does |
 |---|---|---|
 | `session:join` | `{ sessionId }` | Joins the session. The acknowledgement data is the full state. Also used to resume after a page refresh or a reconnect. |
-| `session:start` | none | Starts the conversation. Only allowed in status `CREATED`. The acknowledgement data is the full state after the start. |
+| `session:start` | none (a payload with fields gives `VALIDATION_FAILED`) | Starts the conversation. Only allowed in status `CREATED`. The acknowledgement data is the full state after the start. The server also sends `session:status` `IN_PROGRESS` to every connection of the session. |
 | `board:update` | `{ phaseId, version, nodes, edges }` | Full board state of the current phase, sent 0.5 seconds after the last change. Only the next version is accepted. The acknowledgement data is `{ phaseId, version }`. |
 | `message:send` | `{ text }` (1 to 2000 characters, not only spaces) | Text message. Only allowed in `IN_PROGRESS`. The acknowledgement data is the stored message, the same as in `message:new`. |
 | `voice:send` | `{ audio, mimeType, durationMs }` | Recording from the talk button. The server converts it to text. See "Voice". |
 | `voice:output` | `{ enabled }` (true or false) | Speaker switch: turns the agent voice on or off for this session. On by default. When off, the server sends no `agent:audio`. The acknowledgement data is `{ enabled }`. |
-| `voice:recording` | `{ active }` (true or false) | The user pressed (`true`) or released without sending (`false`) the talk button. While the user records, the agent takes no own-initiative turn. |
+| `voice:recording` | `{ active }` (true or false) | The user pressed (`true`) or released without sending (`false`) the talk button. While the user records, the agent takes no own-initiative turn. Only allowed in `IN_PROGRESS`, else `INVALID_STATE`. |
 | `phase:respond` | `{ accept }` (true or false) | Answer to the waiting phase change proposal. Only allowed in `IN_PROGRESS` with a waiting proposal, else `INVALID_STATE`. The acknowledgement data is the full state after the answer. See "Phases". |
 | `session:end` | none (a payload with fields gives `VALIDATION_FAILED`) | The user ends the session. Only allowed in `IN_PROGRESS`. The acknowledgement data is the full state after the end: status `EVALUATING`, or `ABANDONED` when the session has no user message and no board element. |
 
@@ -311,16 +312,16 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 | `phase:proposed` | `nextPhase`: `{ id, key, name }` | The agent proposes the next phase. See "Phases". |
 | `phase:changed` | `phase` (a phase of the full state: the new `ACTIVE` phase with its empty board), `endsAt` (ISO time) | The next phase started. The phase before it is now `DONE`. |
 | `timer:warning` | `secondsLeft` | Warning 5 minutes before the session ends (`secondsLeft` is 300). Sent once. It is not sent again after a restart inside the last 5 minutes: the client also shows the warning from `deadlineAt`. |
-| `session:status` | `status` | Status change: `EVALUATING` or `ABANDONED` at the end, then `COMPLETED` or `EVALUATION_FAILED` when the evaluation finishes. `EVALUATING` again after a retry (`POST /api/sessions/:id/evaluation`) |
-| `error` | `code`, `message` | Error not linked to a specific client event |
+| `session:status` | `status` | Status change: `IN_PROGRESS` after `session:start`, `EVALUATING` or `ABANDONED` at the end, then `COMPLETED` or `EVALUATION_FAILED` when the evaluation finishes. `EVALUATING` again after a retry (`POST /api/sessions/:id/evaluation`) |
+| `error` | `code`, `message` | Reserved. The server never sends it: every error answers a client event in its acknowledgement. |
 
 ### Error codes
 
-Used in acknowledgements `{ ok: false, error: { code, message } }` and in the `error` event.
+Used in acknowledgements `{ ok: false, error: { code, message } }`. `UNAUTHORIZED` is the exception: it appears only as the `data` of `connect_error`.
 
 | Code | When |
 |---|---|
-| `UNAUTHORIZED` | No valid login session. The connection is closed. |
+| `UNAUTHORIZED` | No valid login session at the handshake. Only as `connect_error` data; the server refuses the connection. A logout closes open connections with `disconnect` (`io server disconnect`), not with this code. |
 | `NOT_FOUND` | The session does not exist or belongs to another user. |
 | `VALIDATION_FAILED` | The payload breaks the contract. |
 | `INVALID_STATE` | The event is not allowed in the current status or phase, for example a second `session:start`. |
