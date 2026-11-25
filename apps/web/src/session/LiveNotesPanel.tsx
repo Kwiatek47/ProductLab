@@ -4,9 +4,10 @@ import type { ObservationView } from '../api';
 /**
  * "Notatki na żywo", state 2.1 (spec 005, "User interface"): short notes of
  * the agent with the criterion and a plus or minus mark, the newest first,
- * so a new note is visible without scrolling. Collapsible.
+ * so a new note is visible without scrolling. Collapsible. `ended`: the
+ * session is over, so an empty panel says that the session has no notes.
  */
-export function LiveNotesPanel({ observations }: { observations: ObservationView[] }) {
+export function LiveNotesPanel({ observations, ended = false }: { observations: ObservationView[]; ended?: boolean }) {
   const [open, setOpen] = useState(true);
 
   return (
@@ -31,7 +32,9 @@ export function LiveNotesPanel({ observations }: { observations: ObservationView
       {open && (
         <div id="live-notes-list" className="max-h-60 overflow-y-auto border-t border-slate-200">
           {observations.length === 0 ? (
-            <p className="px-4 py-3 text-sm text-slate-500">Agent nie dodał jeszcze notatek.</p>
+            <p className="px-4 py-3 text-sm text-slate-500">
+              {ended ? 'Brak notatek w tej sesji.' : 'Agent nie dodał jeszcze notatek.'}
+            </p>
           ) : (
             <ul className="divide-y divide-slate-100">
               {[...observations].reverse().map((observation) => (
