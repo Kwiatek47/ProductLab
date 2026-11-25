@@ -173,6 +173,16 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 - Bug for T22: on a 360 px screen, the read-only board on the result page and on the details page has height 0 and shows nothing.
 - Small findings for T25: a board change less than 0.5 seconds before a page reload is lost; new elements are placed so close that edge labels are hidden under them; the details page of an ended session says "Agent nie dodał jeszcze notatek."; requests still running after a fast logout return 401.
 
+### I2 result
+
+Checked on 2026-11-25 with real AI (`gpt-6-luna`, `gpt-6.2-sol`, ElevenLabs `scribe_v3` and `eleven_flash_v2_5`) in `docker compose up --build`: 10 sessions over all 3 modes and levels, 3 in English, 3 with voice. Details in the T24 handoff, transcripts in [trials/2026-11-25-T24-transcripts.md](trials/2026-11-25-T24-transcripts.md). Result: works end to end after 3 fixes; 2 measured values wait for the author.
+
+- Works: real questions, live notes in every session, 1 released requirement per session, 13 real evaluations (0 failures), English sessions stay English, 1 schema break in 177 calls fixed by the retry (0 fallbacks).
+- Fixed: the agent never proposed the next phase when the candidate asked (now 6 of 6); silence turns repeated the last question; the agent voice stayed off after "Zaczynamy" until a reload.
+- Voice: 14 of 14 tries under 8 s (`006/A8` passes). "Mów" locks while the agent thinks and speaks (`006/A7`, without a real microphone).
+- NFR2 not met: p95 of the first text reply is 5.8 s (p50 3.2 s). The author decides.
+- NFR17: OpenAI costs 0.01 to 0.04 USD per session. With voice on every message, 25 minutes of Product Decomposition costs 0.13 to 0.15 USD. The author decides.
+
 ## Longest chain and key tickets
 
 - Longest chain (8 tickets): T01, T04, T05, T06, T12, T13, T16, T25. There are no reliable time estimates yet, so this is the longest chain by count, not a timed critical path.
