@@ -230,7 +230,7 @@ export function SessionPage() {
         <Brief
           state={state}
           onBack={async () => {
-            await api.deleteSession(state.id).catch(() => undefined);
+            await api.deleteCreatedSession(state.id).catch(() => undefined);
             void navigate('/');
           }}
           onStart={async () => {

@@ -219,15 +219,18 @@ describe('Sessions (real PostgreSQL and Redis)', () => {
       await deleteSession(user.cookie, 'not-a-session').expect(404);
     });
 
-    it.each(['IN_PROGRESS', 'EVALUATING', 'COMPLETED'] as const)('returns 409 for a session in %s and keeps it', async (status) => {
+    // Ended sessions can be deleted from the history (spec 008/R3, test/session-history.e2e-spec.ts).
+    it('returns 409 for a session in IN_PROGRESS and keeps it', async () => {
       const user = await registerUser(app);
       const created = await createSession(user.cookie, { mode: 'SYSTEM_DESIGN', level: 'MID' }).expect(201);
       const id = (created.body as { id: string }).id;
-      await prisma.session.update({ where: { id }, data: { status } });
+      await prisma.session.update({ where: { id }, data: { status: 'IN_PROGRESS' } });
 
       await deleteSession(user.cookie, id).expect(409);
 
       expect(await prisma.session.findUnique({ where: { id } })).not.toBeNull();
+      // Without a deadline no app instance ends it; remove it so the user has no active session left.
+      await prisma.session.delete({ where: { id } });
     });
   });
 });

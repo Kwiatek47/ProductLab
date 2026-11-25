@@ -1,6 +1,6 @@
 # ProductLab: API
 
-Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output`, `voice:recording` and `phase:respond` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new`, `observation:new`, `phase:proposed` and `phase:changed`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
+Initial contracts for REST and WebSocket. Status on 2026-11-24: draft. Implemented so far: health, register, login, logout, `me`, `PUT /api/users/me`, `DELETE /api/users/me`, `GET /api/users`, `PUT /api/users/:id/role`, `GET /api/modes`, `GET /api/tasks/available`, `GET|POST /api/tasks`, `PUT|DELETE /api/tasks/:id`, `POST /api/sessions`, `GET /api/sessions`, `GET /api/sessions/:id`, `DELETE /api/sessions/:id`, `GET /api/sessions/:id/evaluation`, `GET /api/progress`, and the WebSocket events `session:join`, `session:start`, `message:send`, `board:update`, `session:end`, `voice:send`, `voice:output`, `voice:recording` and `phase:respond` with `message:new`, `agent:thinking`, `agent:audio`, `timer:warning`, `session:status`, `requirement:new`, `observation:new`, `phase:proposed` and `phase:changed`. A spec in [specs/](specs/README.md) may refine a contract. When it does, update this file in the same change.
 
 REST handles resources. WebSocket handles only the live session.
 
@@ -108,6 +108,12 @@ Bodies:
 - `status` is the user's own status: `NEW` (no session on the task), `TRIED` (sessions, none `COMPLETED`), `SOLVED` (at least one `COMPLETED`). `bestScore` is the highest overall score of the user's results on the task, or null when the user has no result on it.
 - Archived tasks are not listed. Hidden notes are never in the response.
 
+Catalog cache (spec 002/R9). Every entry lives in Redis for at most 10 minutes:
+- `GET /api/modes`: key `cache:modes:<definitionVersion>`. The modes come from code, so only a new definition version changes them.
+- `GET /api/tasks/available`: one entry per user (`cache:available-tasks:<userId>`) with all active tasks, the own status and the best score. Filters and pages apply to this list. A task create, edit, archive or restore deletes the entries of all users. A new result, a new session, a session delete and an account delete of the user delete that user's entry.
+- `GET /api/tasks` (admin): one entry per query (`cache:admin-tasks:<query fields>`, with `mode`, `level`, `archived`, `search`, `page` and `limit`). A task create, edit, archive or restore, a new session, a session delete, a new result and an account delete delete all these entries, because they change the tasks, `sessionCount` or `averageScore`.
+- The api start deletes the task list entries and the progress entries, because the seed runs before the start and may add tasks.
+
 All `/api/tasks` operations except `GET /api/tasks/available` need the `ADMIN` role. A regular user picks a task from `GET /api/tasks/available`, or lets the system pick one when it creates a session.
 
 Admin task catalog (spec 002/R3, R6, R7):
@@ -146,7 +152,19 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - Query: `status` (optional, comma-separated list of session statuses), `page` (1 to 10000, default 1), `limit` (1 to 100, default 20). An unknown status gives 400.
 - Response 200: `{ items, total, page, limit }`, newest first. Item: `{ id, status, mode, level, language, createdAt, task: { id, number, title }, overallScore }`. `overallScore` is the score of the result (0 to 100), or null when the session has no result.
 
-`DELETE /api/sessions/:id` deletes the session with its phases and messages. For now only a `CREATED` session can be deleted ("Wróć" in the brief, spec 003/R7); any other status gives 409. The delete from the history comes with T19.
+`GET /api/sessions/:id` (spec 008/R2):
+- Response 200: the full session state as in the `session:join` acknowledgement (see "Full session state"), without `agentThinking`, `pendingPhaseProposal`, `voiceOutput` and `voiceAvailable`. So it has the session summary, `startedAt`, `deadlineAt`, `endedAt`, the phases with their boards, `messages`, the released `requirements` and the live notes (`observations`), all oldest first.
+- The task never has hidden notes. Planned requirements that were not released are not in the response.
+- Any status works. The result is in `GET /api/sessions/:id/evaluation`.
+- Another user's session or an unknown id: 404 with message `Session not found`.
+
+`DELETE /api/sessions/:id` (spec 003/R7 "Wróć" in the brief, spec 008/R3 the delete from the history):
+- Deletes an own session with its phases, messages, requirements, live notes and result. Response 204.
+- Any status except `IN_PROGRESS` can be deleted. `IN_PROGRESS` gives 409 with message `A session in progress cannot be deleted`.
+- Optional query `status=CREATED`: delete only while the session is still `CREATED`, else 409 with message `The session is not CREATED`. "Wróć" in the brief sends it, so a brief left open in another tab never deletes a session that started or ended. Another value or another query field gives 400.
+- An evaluation that runs for a deleted `EVALUATING` session stores no result and sends no `session:status`.
+- The delete also removes the session's live state keys in Redis, if any are left, and the user's progress cache entry (spec 008/R5).
+- Another user's session or an unknown id: 404 with message `Session not found`.
 
 `GET /api/sessions/:id/evaluation` (spec 007/R7):
 - Response 200 for an own `COMPLETED` session:
@@ -172,6 +190,32 @@ A session of another user returns 404, not 403. Nobody can check whether a sessi
 - `phases` groups the criteria by phase, in the order of the session phases. Only phases that ran have criteria.
 - Any other status, another user's session or an unknown id: 404 with message `Evaluation not found`.
 - The retry `POST /api/sessions/:id/evaluation` comes with T16.
+
+`GET /api/progress` (spec 008/R4, R5):
+- Response 200, the statistics of the current user:
+
+```json
+{
+  "sessions": 3,
+  "averageScore": 65,
+  "scoreChange": 8,
+  "solvedTasks": 2,
+  "activeTasks": 6,
+  "criteria": [
+    {
+      "key": "scaling",
+      "name": "Skalowanie",
+      "scores": [{ "sessionId": "…", "date": "2026-11-20T10:00:00.000Z", "score": 3 }]
+    }
+  ]
+}
+```
+
+- `sessions` counts the user's `COMPLETED` sessions, that is the sessions with a result. Other statuses do not count.
+- `averageScore` is the average overall score of these results, rounded to an integer. `scoreChange` is the last overall score minus the first one, by result date. Both are null when the user has no result.
+- `solvedTasks` counts active (not archived) tasks with at least one `COMPLETED` session of the user, the same rule as the own status `SOLVED`. `activeTasks` counts all active tasks.
+- `criteria` has one item per criterion key that appears in the results, in the order the criteria first appear. `scores` are in result date order; `date` is the result date. A criterion that a session did not score has no entry for that session. `name` is the newest stored Polish name.
+- The response is cached per user in Redis (key `cache:progress:<userId>`) for at most 10 minutes. A new result of the user, a session delete and an account delete remove the entry. A task create, edit, archive or restore removes the entries of all users, because `activeTasks` and `solvedTasks` can change.
 
 Evaluation (spec 007/R1 to R6, R9, R10):
 - After `session:status` `EVALUATING`, the server evaluates the session in the background. On success it stores the result, sets `COMPLETED` and sends `session:status` `COMPLETED`. When the evaluator gives two invalid answers (or two calls fail, or an unexpected error happens), it sets `EVALUATION_FAILED` and sends `session:status` `EVALUATION_FAILED`. The conversation and the boards stay.

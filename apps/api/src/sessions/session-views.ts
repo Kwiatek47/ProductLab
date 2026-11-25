@@ -79,6 +79,12 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   agentThinking: boolean;
 }
 
+/**
+ * Response of GET /api/sessions/:id (spec 008/R2): the full state without
+ * the parts that only a live session has.
+ */
+export type SessionDetails = Omit<SessionState, 'agentThinking' | 'pendingPhaseProposal'>;
+
 export type SessionWithTaskAndPhases = Session & { task: Task; phases: SessionPhase[] };
 
 export function toTaskView(task: Task): TaskView {

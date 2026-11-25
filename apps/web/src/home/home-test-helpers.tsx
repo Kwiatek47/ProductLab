@@ -1,12 +1,25 @@
 import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
-import type { AvailableTask, ModesResponse, Page, SessionListItem, User } from '../api';
+import type { AvailableTask, ModesResponse, Page, Progress, SessionListItem, User } from '../api';
 import { HomePage } from '../pages/HomePage';
 import { SessionRouteProbe } from './SessionRouteProbe';
 import { jsonResponse, stubFetch, testModes, testUser } from '../test-helpers';
 
 export const AVAILABLE_URL = 'GET /api/tasks/available?page=1&limit=100';
 export const ACTIVE_URL = 'GET /api/sessions?status=CREATED,IN_PROGRESS&limit=1';
+/** The first page of the history tab without a status filter. */
+export const HISTORY_URL = 'GET /api/sessions?page=1&limit=20';
+export const PROGRESS_URL = 'GET /api/progress';
+
+/** Progress of a user without a COMPLETED session (spec 008, "Edge cases"). */
+export const emptyProgress: Progress = {
+  sessions: 0,
+  averageScore: null,
+  scoreChange: null,
+  solvedTasks: 0,
+  activeTasks: 3,
+  criteria: [],
+};
 
 export function page<T>(items: T[]): Page<T> {
   return { items, total: items.length, page: 1, limit: 100 };
@@ -63,6 +76,8 @@ export function stubHome(routes: Record<string, Route> = {}) {
     'GET /api/modes': () => jsonResponse(200, testModes),
     [AVAILABLE_URL]: () => jsonResponse(200, page(testTasks)),
     [ACTIVE_URL]: () => jsonResponse(200, page([])),
+    [HISTORY_URL]: () => jsonResponse(200, { items: [], total: 0, page: 1, limit: 20 }),
+    [PROGRESS_URL]: () => jsonResponse(200, emptyProgress),
     ...routes,
   });
 }

@@ -69,11 +69,18 @@ describe('Phase changes and silence over WebSocket (real PostgreSQL and Redis, f
 
   afterEach(async () => {
     // An ended session has no timers left, so it takes no turn (and no queued answer) in a later test.
-    for (const { socket, sessionId } of running.splice(0)) {
+    const ended = running.splice(0);
+    for (const { socket, sessionId } of ended) {
       if (socket.connected) await send(socket, 'session:end');
       else await app.get(SessionClock).end(sessionId);
     }
     await clock.settle();
+    // The evaluation runs in the background: wait for it, so its call takes no answer queued by a later test.
+    const ids = ended.map(({ sessionId }) => sessionId);
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      if ((await prisma.session.count({ where: { id: { in: ids }, status: 'EVALUATING' } })) === 0) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     sockets.splice(0).forEach((socket) => socket.disconnect());
   });
 

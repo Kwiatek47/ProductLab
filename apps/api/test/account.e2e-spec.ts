@@ -4,6 +4,7 @@ import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { loginSessionKey, userLoginSessionsKey } from '../src/auth/login-session.store';
+import { availableTasksCacheKey, progressCacheKey } from '../src/cache/cache-keys';
 import { seedTasks } from '../src/catalog/seed-tasks';
 import { Prisma } from '../src/generated/prisma/client';
 import { FakeLlmClient, interviewerReply } from '../src/llm/fake-llm.client';
@@ -316,8 +317,16 @@ describe('Profile and account (real PostgreSQL and Redis)', () => {
       expect(ids.evaluationIds).toHaveLength(1);
       expect(ids.criterionScoreIds).toHaveLength(1);
       expect(ids.requirementIds.length).toBeGreaterThanOrEqual(1);
+      // The progress cache entry of the user (spec 008/R5): the delete must remove `cache:progress:<userId>` too.
+      expect((await request(app.getHttpServer()).get('/api/progress').set('Cookie', user.cookie).expect(200)).body).toMatchObject({
+        sessions: 1,
+      });
+      // The available task list entry of the user (spec 002/R9).
+      await request(app.getHttpServer()).get('/api/tasks/available').set('Cookie', user.cookie).expect(200);
       expect(await redisKeysOf(ids)).toEqual(
         expect.arrayContaining([
+          progressCacheKey(user.id),
+          availableTasksCacheKey(user.id),
           liveSessionKey(sessionId),
           liveBoardKey(sessionId),
           coveredTopicsKey(sessionId),

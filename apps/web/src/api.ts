@@ -249,6 +249,18 @@ export interface SessionState extends Omit<SessionSummary, 'phases'> {
   voiceAvailable: boolean;
 }
 
+/**
+ * Response of GET /api/sessions/:id (spec 008/R2): the session for the
+ * history, with its boards, conversation, released requirements and live notes.
+ */
+export type SessionDetails = Omit<
+  SessionState,
+  'agentThinking' | 'pendingPhaseProposal' | 'voiceOutput' | 'voiceAvailable'
+>;
+
+/** Page size of the history tab. */
+export const HISTORY_PAGE_SIZE = 20;
+
 /** Payload of `agent:audio` (spec 006/R3). */
 export interface AgentAudio {
   messageId: string;
@@ -272,6 +284,20 @@ export interface EvaluationView {
     name: string;
     criteria: { key: string; name: string; score: number; justification: string }[];
   }[];
+}
+
+/** Response of GET /api/progress (spec 008/R4). */
+export interface Progress {
+  /** COMPLETED sessions. */
+  sessions: number;
+  /** Average overall score (0 to 100), or null without a result. */
+  averageScore: number | null;
+  /** Last overall score minus the first one, or null without a result. */
+  scoreChange: number | null;
+  solvedTasks: number;
+  activeTasks: number;
+  /** One score list per criterion, each in date order. */
+  criteria: { key: string; name: string; scores: { sessionId: string; date: string; score: number }[] }[];
 }
 
 /** Body of POST /api/tasks (spec 002/R3). */
@@ -336,13 +362,25 @@ export const api = {
   deleteAccount: () => request<void>('DELETE', '/api/users/me'),
   modes: () => request<ModesResponse>('GET', '/api/modes'),
   createSession: (input: CreateSessionInput) => request<SessionSummary>('POST', '/api/sessions', input),
+  /** Deletes a session that is not in progress (spec 008/R3). */
   deleteSession: (id: string) => request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}`),
+  /** "Wróć" in the brief: deletes the session only while it is still CREATED, else 409 (spec 003/R7). */
+  deleteCreatedSession: (id: string) =>
+    request<void>('DELETE', `/api/sessions/${encodeURIComponent(id)}?status=CREATED`),
+  sessionDetails: (id: string) => request<SessionDetails>('GET', `/api/sessions/${encodeURIComponent(id)}`),
+  /** One page of the own session history, newest first (spec 008/R1). Without `status`: every status. */
+  sessionHistory: (page: number, status?: SessionStatus) =>
+    request<Page<SessionListItem>>(
+      'GET',
+      `/api/sessions?page=${page}&limit=${HISTORY_PAGE_SIZE}${status ? `&status=${status}` : ''}`,
+    ),
   evaluation: (sessionId: string) =>
     request<EvaluationView>('GET', `/api/sessions/${encodeURIComponent(sessionId)}/evaluation`),
   availableTasks: (page: number) =>
     request<Page<AvailableTask>>('GET', `/api/tasks/available?page=${page}&limit=${AVAILABLE_TASKS_PAGE_SIZE}`),
   /** The user's CREATED or IN_PROGRESS session, if any (spec 003/R5): at most one exists. */
   activeSessions: () => request<Page<SessionListItem>>('GET', '/api/sessions?status=CREATED,IN_PROGRESS&limit=1'),
+  progress: () => request<Progress>('GET', '/api/progress'),
   adminTasks: (query: AdminTaskQuery) => request<Page<AdminTask>>('GET', `/api/tasks${adminTaskQuery(query)}`),
   createTask: (input: TaskInput) => request<AdminTask>('POST', '/api/tasks', input),
   /** `{ archived: false }` restores an archived task. */

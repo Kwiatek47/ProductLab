@@ -1,4 +1,6 @@
 import { Injectable, Logger, NotFoundException, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { Cache } from '../cache/cache';
+import { availableTasksCacheKey, CacheGroup, progressCacheKey } from '../cache/cache-keys';
 import { findPhase } from '../catalog/definitions';
 import { Clock } from '../common/clock';
 import { EventBus } from '../events/event-bus';
@@ -51,6 +53,7 @@ export class EvaluationService extends EvaluationStarter implements OnApplicatio
     private readonly prisma: PrismaService,
     private readonly bus: EventBus,
     private readonly clock: Clock,
+    private readonly cache: Cache,
   ) {
     super();
   }
@@ -169,12 +172,17 @@ export class EvaluationService extends EvaluationStarter implements OnApplicatio
     };
   }
 
-  /** Stores the result and sets COMPLETED, only while the session is still EVALUATING. */
+  /**
+   * Stores the result and sets COMPLETED, only while the session is still EVALUATING.
+   * Then deletes the user's progress and available task entries and the admin task lists,
+   * which show the average score (spec 008/R5, 002/R9).
+   */
   private async saveResult(sessionId: string, answer: EvaluatorAnswer): Promise<'COMPLETED' | undefined> {
-    return this.prisma.$transaction(async (tx) => {
+    const userId = await this.prisma.$transaction(async (tx) => {
       // The row lock orders this write against a parallel evaluation and an account delete.
-      const rows = await tx.$queryRaw<{ status: string }[]>`SELECT status FROM "Session" WHERE id = ${sessionId} FOR UPDATE`;
-      if (rows[0]?.status !== 'EVALUATING') return undefined;
+      const rows = await tx.$queryRaw<{ status: string; userId: string }[]>`SELECT status, "userId" FROM "Session" WHERE id = ${sessionId} FOR UPDATE`;
+      const row = rows[0];
+      if (row?.status !== 'EVALUATING') return undefined;
       await tx.evaluation.create({
         data: {
           sessionId,
@@ -195,8 +203,17 @@ export class EvaluationService extends EvaluationStarter implements OnApplicatio
         },
       });
       await tx.session.update({ where: { id: sessionId }, data: { status: 'COMPLETED' } });
-      return 'COMPLETED';
+      return row.userId;
     });
+    if (userId === undefined) return undefined;
+    // The result is stored: a cache error must not turn it into EVALUATION_FAILED. The entry expires in 10 minutes anyway.
+    await Promise.all([
+      this.cache.delete(progressCacheKey(userId), availableTasksCacheKey(userId)),
+      this.cache.deleteGroup(CacheGroup.adminTasks),
+    ]).catch((error: unknown) => {
+      this.logger.error(`Cache of user ${userId} not deleted: ${error instanceof Error ? error.message : String(error)}`);
+    });
+    return 'COMPLETED';
   }
 
   /** Sets EVALUATION_FAILED, only while the session is still EVALUATING. Conversation and boards stay (spec 007/R6). */
