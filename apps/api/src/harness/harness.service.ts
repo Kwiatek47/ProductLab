@@ -192,6 +192,7 @@ export class HarnessService {
         uncoveredTopics:
           turn.task.expectedTopics.length > 0 ? uncoveredTopics(turn.task.expectedTopics, turn.coveredTopics) : undefined,
         proposedPhase: proposal?.name,
+        nextPhase: nextPhaseIfAllowed(turn, now)?.name,
       });
       this.setThinking(sessionId, true);
       const request = buildInterviewerRequest(turn, phase, hint, describeBoard(turn.board, previous));

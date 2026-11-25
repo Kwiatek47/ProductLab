@@ -751,6 +751,29 @@ describe('HarnessService', () => {
       expect(proposedPhases()).toEqual([{ nextPhase }]);
     });
 
+    it('tells the interviewer about the next phase it may request, after a user message (T24)', async () => {
+      await inFirstPhase();
+      sessions.addUserMessage('Skończyłem tę część, możemy iść dalej?');
+      llm.reply(interviewerReply('Proponuję przejść do projektu interfejsu.', { requestPhaseChange: true }));
+
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('set "requestPhaseChange" to true');
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).toContain('Projekt interfejsu');
+      expect(proposedPhases()).toEqual([{ nextPhase }]);
+    });
+
+    it('does not offer requestPhaseChange while a proposal waits for the user (T24)', async () => {
+      await inFirstPhase();
+      sessions.turn.pendingPhaseProposal = true;
+      sessions.addUserMessage('Jeszcze jedno pytanie.');
+      llm.reply(interviewerReply('Jasne.'));
+
+      await harness.handle('s1', { type: 'user-message' });
+
+      expect(llm.requests.at(-1)?.messages.at(-1)?.content).not.toContain('requestPhaseChange');
+    });
+
     it('makes no proposal in the last phase, for the timer or for requestPhaseChange', async () => {
       sessions.turn.phaseEndsAt = start + 10 * minuteMs;
       await harness.handle('s1', { type: 'start' });
