@@ -478,10 +478,13 @@ function Conversation({ state, connected, disabled, voice, onSend }: Conversatio
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const endRef = useRef<HTMLLIElement | null>(null);
+  const listRef = useRef<HTMLOListElement | null>(null);
 
+  // Scrolls only the message list. scrollIntoView would also scroll the page,
+  // which on a phone hides the header (T22).
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: 'end' });
+    const list = listRef.current;
+    list?.scrollTo?.({ top: list.scrollHeight });
   }, [state.messages.length, state.agentThinking]);
 
   const submit = (event: FormEvent) => {
@@ -509,7 +512,7 @@ function Conversation({ state, connected, disabled, voice, onSend }: Conversatio
           onToggle={voice.onToggle}
         />
       </div>
-      <ol className="flex-1 space-y-3 overflow-y-auto p-4">
+      <ol ref={listRef} className="flex-1 space-y-3 overflow-y-auto p-4">
         {state.messages.map((message) => (
           <li key={message.id} className={message.role === 'USER' ? 'flex justify-end' : 'flex justify-start'}>
             <div
@@ -541,7 +544,6 @@ function Conversation({ state, connected, disabled, voice, onSend }: Conversatio
             Agent mówi
           </li>
         )}
-        <li ref={endRef} aria-hidden="true" />
       </ol>
       <form onSubmit={submit} className="border-t border-slate-200 p-3">
         <label htmlFor="message" className="sr-only">

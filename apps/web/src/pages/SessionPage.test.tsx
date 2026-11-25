@@ -244,6 +244,24 @@ describe('SessionPage', () => {
     expect(screen.queryByRole('region', { name: 'Notatki na żywo' })).not.toBeInTheDocument();
   });
 
+  it('scrolls only the message list to the last message, not the page', async () => {
+    const scrollTo = vi.fn();
+    const scrollIntoView = vi.fn();
+    // jsdom has no layout, so the test records the scroll calls on every element.
+    Object.assign(HTMLElement.prototype, { scrollTo, scrollIntoView });
+    try {
+      await openWithState({ ...startedState, messages: [agentMessage('m1', 'Od czego zaczniesz?')] });
+
+      const list = screen.getByText('Od czego zaczniesz?').closest('ol');
+      expect(scrollTo).toHaveBeenCalled();
+      expect(scrollTo.mock.contexts).toContain(list);
+      expect(scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollTo');
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
+
   describe('board (spec 004)', () => {
     const boardState = {
       ...startedState,
