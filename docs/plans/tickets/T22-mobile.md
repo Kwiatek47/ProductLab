@@ -83,11 +83,17 @@ Setup, history, results and the profile work fully on a phone. On a phone the se
   - The remaining React Flow "parent container" warnings in the logs come only from Playwright full-page screenshots (the viewport is resized for the capture); a run without the screenshot logs none, and the box is 384 px high when the warning fires.
 - The claude.ai UI prototype (and its `session.css`) was not reachable. The layouts follow the spec text and product.md "Devices".
 
+### Integration with T14 (2026-11-25)
+- Merged `7eb410a` (T14) into this branch: `chore: merge T14 into T22`. Conflicts in `BoardPanel.tsx` (kept T14's `syncRef` and flush, plus `readOnly: readOnlyProp`, the phone mode and the `absolute inset-0` box) and in the status line of `docs/architecture.md` (both described).
+- `fix(web): put the phase proposal text above its buttons on phones`: at 360 px the text of the proposal card was squeezed to 5 lines next to the buttons. The text now has `basis-60`, so the buttons wrap below it on phones.
+- After the merge: web 20 files, 216 tests passed; web typecheck, lint, build passed; api typecheck and lint passed; api unit tests 24 suites, 214 tests passed.
+- Manual at 360 px, Product Decomposition session (phase end moved to now in PostgreSQL and Redis, api restarted): the 3-phase stepper wraps to 2 lines; the proposal card shows the text and both buttons; "Przejdź dalej" moved to "Projekt interfejsu" (check mark on Product sense); "Jeszcze chwilę" hid the card; the read-only UI board shows 2 screens with their blocks (Mapa, Legenda, Przycisk, Tekst) and the labelled edge; no palette, phone note shown; no horizontal scroll. At 768 px the UI palette is shown.
+
 ### Open issues
 - On a phone the requirements list is below the board, after the conversation. A newly released requirement is easy to miss there. The author may want it above the board or as a badge (product decision).
 - Landscape phones wider than 768 px (for example iPhone 13 at 844 px) get the editable board, as spec 004/R8 defines the limit by width.
 - The admin panel task and user tables scroll inside their own box at 360 px. The admin panel is not in the ticket scope.
-- The T14 stepper (3 phases), the phase proposal card and the UI screen nodes were not checked on a phone in this branch, because T14 is not merged here. After the merge, check the session screen at 360 px with a Product Decomposition session. `BoardPanel.tsx` will conflict with T14 in the function signature line (`readOnly: readOnlyProp` here, `syncRef` there) and in the React Flow block (re-indented here for the new box).
+- On a phone, the conversation scrolls its last message into view on load, which can scroll the page down past the header. Not changed here.
 
 ### For the next agents
 - Use `useMediaQuery(PHONE_QUERY)` from `apps/web/src/use-media-query.ts` for any other phone-only behaviour.
