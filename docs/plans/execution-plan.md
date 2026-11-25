@@ -101,9 +101,8 @@ graph LR
   classDef progress fill:#FEF0C7,stroke:#DC6803,color:#7A2E0E
   classDef review fill:#EDE9FE,stroke:#7C3AED,color:#3B1A7A
   classDef hitl fill:#FEE4E2,stroke:#D92D20,color:#7A271A
-  class T01,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22 done
-  class T02,T23 hitl
-  class T24 blocked
+  class T01,T02,T03,T04,T05,T06,T07,T08,T09,T10,T11,T12,T13,T14,T15,T16,T17,T18,T19,T20,T21,T22 done
+  class T23,T24 hitl
   class T25 ready
 ```
 <!-- dag:mermaid:end -->
@@ -178,7 +177,7 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 | Ticket | Title | User stories | Type | Blocked by | Blocks | Wave | Group | Status |
 |---|---|---|---|---|---|---|---|---|
 | [T01](tickets/T01-scaffold.md) | Scaffold, Docker and CI | - | AFK | - | T04, T23 | 0 | W0-A | Done |
-| [T02](tickets/T02-ai-models.md) | Choose AI models and set API keys | - | HITL | - | T24 | 0 | W0-B | HITL |
+| [T02](tickets/T02-ai-models.md) | Choose AI models and set API keys | - | HITL | - | T24 | 0 | W0-B | Done |
 | [T03](tickets/T03-deploy-target.md) | Choose deployment target | - | HITL | - | T23 | 0 | W0-B | Done |
 | [T04](tickets/T04-auth.md) | Account - register, log in, log out | 001/US1, 001/US2, 001/US3 | AFK | T01 | T05, T11 | 1 | W1-A | Done |
 | [T05](tickets/T05-tracer-interview.md) | Tracer bullet - first interview turn (System Design, text) | 002/US1, 002/US5, 003/US2, 003/US4, 003/US5, 005/US1, 005/US2 | AFK | T04 | T06, T07, T08, T09, T10, T15, T19 | 1 | W1-B | Done |
@@ -200,6 +199,6 @@ Checked on 2026-11-25 on `fcb807c` (offline, without OpenAI and ElevenLabs keys)
 | [T21](tickets/T21-cache.md) | Cache for modes and task lists | 002/US1, 002/US2 | AFK | T09, T10, T18 | T25 | 5 | W5-A | Done |
 | [T22](tickets/T22-mobile.md) | Mobile layouts | 004/US3 | AFK | T09, T13, T19 | T25 | 5 | W5-A | Done |
 | [T23](tickets/T23-deploy.md) | Deploy step in CD | - | HITL | T01, T03 | - | 2 | W2-A | HITL |
-| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | Blocked |
+| [T24](tickets/T24-ai-trial.md) | Trial of 10 sessions with real AI | - | HITL | T02, T12, T14 | - | 4 | W4-B | HITL |
 | [T25](tickets/T25-system-verification.md) | Final system verification | - | AFK | T11, T15, T16, T17, T20, T21, T22 | - | 6 | W6-A | Ready |
 <!-- dag:table:end -->

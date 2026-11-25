@@ -2,7 +2,7 @@
 id: T02
 title: Choose AI models and set API keys
 type: HITL
-status: todo
+status: done
 iteration: 1
 wave: 0
 group: W0-B
@@ -36,9 +36,9 @@ Inputs for the decision: NFR2, NFR3 (voice under 8 s), NFR17 (AI cost under 0.10
 
 ## Acceptance criteria
 
-- [ ] H1: `docs/architecture.md` records the 4 choices in the decision log and no longer lists the models as open.
-- [ ] H2: `.env.example` lists `OPENAI_API_KEY`, `OPENAI_INTERVIEWER_MODEL`, `OPENAI_EVALUATOR_MODEL`, `ELEVENLABS_API_KEY`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_VOICE_PL`, `ELEVENLABS_VOICE_EN` without values.
-- [ ] H3: The author confirms that the local `.env` has working keys. Keys are never committed or pasted into the chat.
+- [x] H1: `docs/architecture.md` records the 4 choices in the decision log and no longer lists the models as open.
+- [x] H2: `.env.example` lists `OPENAI_API_KEY`, `OPENAI_INTERVIEWER_MODEL`, `OPENAI_EVALUATOR_MODEL`, `ELEVENLABS_API_KEY`, `ELEVENLABS_STT_MODEL`, `ELEVENLABS_TTS_MODEL`, `ELEVENLABS_VOICE_PL`, `ELEVENLABS_VOICE_EN` without values.
+- [x] H3: The author confirms that the local `.env` has working keys. Keys are never committed or pasted into the chat.
 
 ## Test boundaries
 
@@ -50,4 +50,26 @@ Inputs for the decision: NFR2, NFR3 (voice under 8 s), NFR17 (AI cost under 0.10
 
 ## Handoff
 
-Filled by `/handoff` when the ticket is done.
+- Date: 2026-11-25
+- Branch: ticket/T02-ai-models
+- State: done and verified
+
+### Behaviour
+- The author chose the models on 2026-11-25: interviewer `gpt-6-luna`, evaluator `gpt-6.2-sol`, speech to text `scribe_v3`, text to speech `eleven_flash_v2_5`, one Polish and one English voice. Recorded in `docs/architecture.md`, "Decision log".
+
+### Changed modules
+- `docs/architecture.md`: decision log entry, the item left "Open technical decisions".
+- `.env.example`, client comments: point to the decision log instead of "open".
+
+### Tests
+- None. This ticket is a decision.
+
+### Verification
+- H2: `.env.example` already listed all 8 variables without values.
+- H3: a smoke session on 2026-11-25 (System Design, junior, Polish) in `docker compose up --build` got real interviewer questions, live notes and a real result (42/100). The api logs showed calls to `gpt-6-luna` and `gpt-6.2-sol` without errors. So both models exist and support Structured Outputs (`json_schema`, `strict`).
+
+### Open issues
+- The voice ids are only in the local `.env`, by the author's choice.
+
+### For the next agents
+- T24 measures time and cost with the `llm_call` log line of `OpenAiLlmClient`.

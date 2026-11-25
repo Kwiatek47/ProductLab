@@ -3,7 +3,7 @@ import { SpeechToText, SynthesizedAudio, TextToSpeech } from './voice.clients';
 
 export interface ElevenLabsConfig {
   apiKey: string;
-  /** ELEVENLABS_STT_MODEL. The model choice is open (ticket T02). */
+  /** ELEVENLABS_STT_MODEL. The chosen model is in the architecture.md decision log. */
   sttModel: string;
   /** ELEVENLABS_TTS_MODEL. */
   ttsModel: string;
