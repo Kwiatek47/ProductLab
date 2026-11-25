@@ -96,7 +96,7 @@ The user practises Product Sense and Product Decomposition. Each phase has its o
 - The phase name "Product sense" is English in a Polish UI. Mode names are English too, and product.md gives no Polish phase name. The author should decide.
 - The offline interviewer asks its fixed System Design question ("od jakich komponentów zaczniesz") in every phase. Fine for local runs; T24 uses real models.
 - A decline in one tab does not hide the card in another tab at once. The other tab hides it after its own answer gets `INVALID_STATE`.
-- After a rare e2e flake (1 in about 10 runs before the merge), its cause was not found; the 2 runs after the merge passed. Background evaluations of ended sessions can take queued `FakeLlmClient` replies of a later test: `phases.e2e-spec.ts` now waits for them in `afterEach`. Other suites may need the same.
+- 2 e2e flakes were seen and fixed: silence turns of earlier sessions in `board.e2e-spec.ts`, and a background evaluation that took a `FakeLlmClient` reply queued by a later test in `phases.e2e-spec.ts` (its `afterEach` now waits for the evaluations). Other suites that queue replies after ending sessions may need the same wait.
 
 ### For the next agents
 - T22: the session screen has the phase stepper and the proposal card; `BoardPanel` takes `syncRef` and is read-only for a phase that is not `ACTIVE`. Mobile layouts must keep them.
