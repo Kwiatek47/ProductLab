@@ -2,7 +2,7 @@
 id: T26
 title: Board - keep the last change on reload, place new elements apart
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 7
 group: W7-A
