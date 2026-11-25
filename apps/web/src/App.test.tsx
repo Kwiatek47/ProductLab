@@ -90,6 +90,8 @@ describe('App', () => {
     });
     render(<App />);
     expect(await screen.findByText('Ładowanie zadań…')).toBeInTheDocument();
+    // The loading text can show before the task request starts; on a slow CI machine it did.
+    await waitFor(() => expect(taskRequests).toHaveLength(1));
 
     fireEvent.click(screen.getByRole('button', { name: 'Wyloguj' }));
     expect(await screen.findByRole('tab', { name: 'Logowanie' })).toBeInTheDocument();

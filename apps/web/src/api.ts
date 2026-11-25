@@ -56,6 +56,13 @@ export function notifyUnauthorized(): void {
   unauthorizedListeners.forEach((listener) => listener());
 }
 
+/**
+ * Counts the logins of this page. A request remembers the login it started under. Its 401 logs
+ * out only that login: a request of an old page that answers after a new login must not log
+ * the new login out (a race seen in CI, between the end of logout and the switch to login).
+ */
+let loginGeneration = 0;
+
 /** Requests that have not answered yet. Logout aborts them. */
 const runningRequests = new Set<AbortController>();
 
@@ -70,6 +77,7 @@ function abortRunningRequests(): void {
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const controller = new AbortController();
+  const generation = loginGeneration;
   runningRequests.add(controller);
   try {
     const response = await fetch(path, {
@@ -82,13 +90,19 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     // An aborted request can still get its answer: it is ignored.
     controller.signal.throwIfAborted();
     if (!response.ok) {
-      if (response.status === 401) notifyUnauthorized();
+      if (response.status === 401 && generation === loginGeneration) notifyUnauthorized();
       throw new ApiError(response.status, await readJson<ErrorBody>(response));
     }
     return (await readJson<T>(response)) as T;
   } finally {
     runningRequests.delete(controller);
   }
+}
+
+/** A new login session started: answers of requests from before it no longer log anyone out. */
+function newLogin(user: User): User {
+  loginGeneration += 1;
+  return user;
 }
 
 async function readJson<T>(response: Response): Promise<T | undefined> {
@@ -376,8 +390,8 @@ const taskPath = (id: string) => `/api/tasks/${encodeURIComponent(id)}`;
 
 export const api = {
   me: () => request<User>('GET', '/api/auth/me'),
-  register: (input: RegisterInput) => request<User>('POST', '/api/auth/register', input),
-  login: (input: LoginInput) => request<User>('POST', '/api/auth/login', input),
+  register: (input: RegisterInput) => request<User>('POST', '/api/auth/register', input).then(newLogin),
+  login: (input: LoginInput) => request<User>('POST', '/api/auth/login', input).then(newLogin),
   /** Ends the login session, then aborts the requests that are still running. */
   logout: () => request<void>('POST', '/api/auth/logout').finally(abortRunningRequests),
   updateProfile: (input: ProfileInput) => request<User>('PUT', '/api/users/me', input),
