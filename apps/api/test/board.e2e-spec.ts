@@ -178,6 +178,8 @@ describe('Board over WebSocket (spec 004, real PostgreSQL and Redis)', () => {
 
   describe('A3: VALIDATION_FAILED, and the board does not change', () => {
     const many = Array.from({ length: 101 }, (_value, index) => node(`n${index}`, 'service', `S${index}`));
+    const pair = [node('n1', 'service', 'A'), node('n2', 'db', 'B')];
+    const edges = Array.from({ length: 201 }, (_value, index): BoardEdge => ({ id: `e${index}`, source: 'n1', target: 'n2' }));
     const cases: [string, Board][] = [
       ['a node type of another phase', { nodes: [node('n1', 'metric', 'DAU')], edges: [] }],
       [
@@ -185,6 +187,7 @@ describe('Board over WebSocket (spec 004, real PostgreSQL and Redis)', () => {
         { nodes: [node('n1', 'service', 'API')], edges: [{ id: 'e1', source: 'n1', target: 'missing' }] },
       ],
       ['101 nodes', { nodes: many, edges: [] }],
+      ['201 edges', { nodes: pair, edges }],
       ['a text of 201 characters', { nodes: [node('n1', 'service', 'x'.repeat(201))], edges: [] }],
       [
         'an unknown node field',
@@ -215,6 +218,15 @@ describe('Board over WebSocket (spec 004, real PostgreSQL and Redis)', () => {
       const ack = await send(socket, 'board:update', { phaseId, version: 1, nodes: many.slice(0, 100), edges: [] });
 
       expect(ack.ok).toBe(true);
+    });
+
+    it('accepts 200 edges', async () => {
+      const { socket, sessionId, phaseId } = await session();
+
+      const ack = await send(socket, 'board:update', { phaseId, version: 1, nodes: pair, edges: edges.slice(0, 200) });
+
+      expect(ack.ok).toBe(true);
+      expect((await joinedBoard(socket, sessionId)).board.edges).toHaveLength(200);
     });
 
     it.each([

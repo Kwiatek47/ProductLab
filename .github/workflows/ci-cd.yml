@@ -59,8 +59,8 @@ jobs:
         run: pnpm --filter api lint
       - name: Typecheck
         run: pnpm --filter api typecheck
-      - name: Unit tests
-        run: pnpm --filter api test
+      - name: Unit tests with the harness coverage threshold (NFR15)
+        run: pnpm --filter api test --coverage
       - name: Apply migrations
         run: pnpm --filter api prisma:deploy
       - name: Check that schema.prisma has a migration for every change
