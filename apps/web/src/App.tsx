@@ -22,6 +22,8 @@ type AuthState =
  */
 export function App() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
+  // A success message for the next login page, for example after an account delete (spec 001/R13).
+  const [loginNotice, setLoginNotice] = useState<string | undefined>();
 
   useEffect(() => {
     let active = true;
@@ -55,7 +57,14 @@ export function App() {
             user ? (
               <Navigate to="/" replace />
             ) : (
-              <LoginPage onLoggedIn={(loggedInUser) => setAuth({ status: 'user', user: loggedInUser })} />
+              <LoginPage
+                notice={loginNotice}
+                onNoticeShown={() => setLoginNotice(undefined)}
+                onLoggedIn={(loggedInUser) => {
+                  setLoginNotice(undefined);
+                  setAuth({ status: 'user', user: loggedInUser });
+                }}
+              />
             )
           }
         />
@@ -70,7 +79,10 @@ export function App() {
                   setAuth({ status: 'anonymous' });
                 }}
                 onUserChange={(changed) => setAuth({ status: 'user', user: changed })}
-                onAccountDeleted={() => setAuth({ status: 'anonymous' })}
+                onAccountDeleted={() => {
+                  setLoginNotice('Konto zostało usunięte.');
+                  setAuth({ status: 'anonymous' });
+                }}
               />
             ),
           )}

@@ -53,7 +53,7 @@ interface SentRequest {
  * endpoints with the filters of docs/api.md. `sent` records every request.
  */
 interface FakeApiOptions {
-  createAnswer?: () => Response;
+  createAnswer?: () => Response | Promise<Response>;
   modesAnswer?: () => Response;
   /** Default: the logged-in admin only. */
   users?: AdminUser[];
@@ -225,7 +225,7 @@ describe('AdminPage catalog', () => {
     expect(await screen.findByText('1. Skracacz linków')).toBeInTheDocument();
     expect(await screen.findByText('Aktywne zadania: 2')).toBeInTheDocument();
     expect(sent).toContainEqual({ method: 'PUT', url: '/api/tasks/task-1', body: { archived: false } });
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('restores an archived task with "Przywróć"', async () => {
@@ -331,6 +331,7 @@ describe('AdminPage task form', () => {
 
     expect(await screen.findByText('2. Czat dla zespołów')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Zapisano zadanie.');
     expect(await screen.findByText('Aktywne zadania: 2')).toBeInTheDocument();
     expect(sent.find((request) => request.method === 'POST')?.body).toEqual({
       title: 'Czat dla zespołów',
@@ -356,6 +357,7 @@ describe('AdminPage task form', () => {
     fireEvent.click(within(form).getByRole('button', { name: 'Zapisz' }));
 
     expect(await screen.findByText('1. Skracacz linków 2.0')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Zapisano zadanie.');
     expect(sent.find((request) => request.method === 'PUT')).toEqual({
       method: 'PUT',
       url: '/api/tasks/task-1',
@@ -368,6 +370,31 @@ describe('AdminPage task form', () => {
         plannedRequirements: shortener.plannedRequirements,
       },
     });
+  });
+
+  it('disables "Anuluj" and "Zapisz" while the task is sent', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    fakeApi([shortener], { createAnswer: () => new Promise<Response>((resolve) => (answer = resolve)) });
+    renderAdmin();
+    await catalogRows();
+    fireEvent.click(screen.getByRole('button', { name: 'Nowe zadanie' }));
+    const form = await screen.findByRole('dialog', { name: 'Nowe zadanie' });
+    fireEvent.change(field('Tytuł'), { target: { value: 'Czat dla zespołów' } });
+    fireEvent.change(field('Treść'), { target: { value: 'Zaprojektuj czat dla firm.' } });
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'System Design' }));
+    fireEvent.click(within(form).getByRole('radio', { name: 'Mid' }));
+    fireEvent.change(field('Temat 1'), { target: { value: 'fan-out' } });
+    fireEvent.change(field('Wymaganie 1'), { target: { value: 'Kanał ma 50 tysięcy osób.' } });
+    fireEvent.change(field('Wymaganie 2'), { target: { value: 'Kolejność wiadomości jest stała.' } });
+    fireEvent.change(field('Wymaganie 3'), { target: { value: 'Wyszukiwanie w całej historii.' } });
+
+    fireEvent.click(within(form).getByRole('button', { name: 'Zapisz' }));
+
+    expect(within(form).getByRole('button', { name: 'Anuluj' })).toBeDisabled();
+    expect(within(form).getByRole('button', { name: 'Zapisz' })).toBeDisabled();
+    answer(jsonResponse(400, { statusCode: 400, error: 'Bad Request', message: 'Validation failed' }));
+    expect(await within(form).findByRole('alert')).toHaveTextContent('Nie udało się zapisać zadania. Spróbuj ponownie.');
+    expect(within(form).getByRole('button', { name: 'Anuluj' })).toBeEnabled();
   });
 
   it('shows a 400 from the api next to the field', async () => {
@@ -451,6 +478,21 @@ describe('AdminPage users', () => {
     );
     expect(sent).toContainEqual({ method: 'PUT', url: '/api/users/user-2/role', body: { role: 'ADMIN' } });
     expect(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'USER' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('Zmieniono rolę użytkownika Jan Kowalski na ADMIN.');
+  });
+
+  it('shows one toast at a time: a role change replaces the archive toast', async () => {
+    fakeApi([shortener, chat], { users: [meListed, jan] });
+    renderAdmin();
+    const [first] = (await catalogRows()) as [HTMLElement];
+    fireEvent.click(within(first).getByRole('button', { name: 'Archiwizuj' }));
+    expect(await screen.findByText('Zarchiwizowano zadanie „Skracacz linków”.')).toBeInTheDocument();
+
+    fireEvent.click(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'ADMIN' }));
+
+    expect(await screen.findByText('Zmieniono rolę użytkownika Jan Kowalski na ADMIN.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Zmieniono rolę użytkownika Jan Kowalski na ADMIN.');
+    expect(screen.queryByText('Zarchiwizowano zadanie „Skracacz linków”.')).not.toBeInTheDocument();
   });
 
   it('disables every role switch while a change is sent', async () => {
@@ -491,6 +533,7 @@ describe('AdminPage users', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Nie udało się zmienić roli. Odśwież stronę i spróbuj ponownie.');
     expect(within(await roleSwitch('Jan Kowalski')).getByRole('button', { name: 'USER' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
   });
 
   it('shows the users in pages of 20', async () => {

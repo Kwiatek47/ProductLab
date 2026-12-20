@@ -82,10 +82,10 @@ export function stubHome(routes: Record<string, Route> = {}) {
   });
 }
 
-/** The home page at /, with /sessions/:id and /admin as plain text routes. */
-export function renderHome(user: User = testUser) {
+/** The home page at /, with /sessions/:id and /admin as plain text routes. `state` is the navigation state of /. */
+export function renderHome(user: User = testUser, state?: unknown) {
   return render(
-    <MemoryRouter initialEntries={['/']}>
+    <MemoryRouter initialEntries={[{ pathname: '/', state }]}>
       <Routes>
         <Route
           path="/"

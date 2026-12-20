@@ -11,6 +11,11 @@ type View = { kind: 'loading' } | { kind: 'not-found' } | { kind: 'error' } | { 
 
 const cardClass = 'rounded-lg border border-slate-200 bg-white p-4 shadow-sm sm:p-5';
 
+const messages = {
+  /** The toast on the home page after a delete (spec 008/R7). */
+  deleted: 'Usunięto sesję.',
+};
+
 /**
  * "Zobacz rozmowę i tablice" (spec 008, "User interface"): the conversation,
  * the read-only board of each phase that ran, the requirements and the live
@@ -134,7 +139,8 @@ export function SessionDetailsPage() {
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={async () => {
             await api.deleteSession(details.id);
-            void navigate('/', { state: historyState });
+            const deletedState: HomeLocationState = { ...historyState, notice: messages.deleted };
+            void navigate('/', { state: deletedState });
           }}
         />
       )}

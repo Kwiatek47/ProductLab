@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type AdminTask, type ModesResponse, type Page } from '../api';
+import type { ToastControls } from '../components/use-toast';
 import { levelLabels } from '../labels';
 import { TaskForm } from './TaskForm';
 
@@ -12,6 +13,8 @@ const messages = {
   loadFailed: 'Nie udało się wczytać zadań. Odśwież stronę.',
   modesFailed: 'Nie udało się wczytać trybów. Odśwież stronę.',
   actionFailed: 'Nie udało się zmienić zadania. Spróbuj ponownie.',
+  saved: 'Zapisano zadanie.',
+  archived: (task: AdminTask) => `Zarchiwizowano zadanie „${task.title}”.`,
 };
 
 /** null: closed. 'new': form for a new task. A task: form to edit it. */
@@ -20,13 +23,16 @@ type FormState = null | 'new' | AdminTask;
 interface TaskCatalogProps {
   /** Called after a task is created, edited, archived or restored. */
   onChanged: () => void;
+  /** The one toast of the admin panel. */
+  toast: ToastControls;
 }
 
 /**
  * Task catalog of artboard "4. Panel admina" (spec 002/US3): search, mode
- * filter, "Pokaż archiwalne", table, task form and the archive toast.
+ * filter, "Pokaż archiwalne", table, task form, the archive toast with "Cofnij"
+ * and the "Zapisano zadanie." toast (spec 002/R11).
  */
-export function TaskCatalog({ onChanged }: TaskCatalogProps) {
+export function TaskCatalog({ onChanged, toast }: TaskCatalogProps) {
   const [modes, setModes] = useState<ModesResponse['modes']>([]);
   const [search, setSearch] = useState('');
   const [mode, setMode] = useState('');
@@ -37,7 +43,6 @@ export function TaskCatalog({ onChanged }: TaskCatalogProps) {
   const [error, setError] = useState('');
   const [modesError, setModesError] = useState(false);
   const [form, setForm] = useState<FormState>(null);
-  const [archived, setArchived] = useState<AdminTask | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -71,12 +76,6 @@ export function TaskCatalog({ onChanged }: TaskCatalogProps) {
     };
   }, [search, mode, showArchived, page, reload]);
 
-  useEffect(() => {
-    if (!archived) return;
-    const timer = setTimeout(() => setArchived(null), TOAST_MS);
-    return () => clearTimeout(timer);
-  }, [archived]);
-
   const changed = () => {
     setReload((value) => value + 1);
     onChanged();
@@ -91,14 +90,22 @@ export function TaskCatalog({ onChanged }: TaskCatalogProps) {
     api
       .archiveTask(task.id)
       .then(() => {
-        setArchived(task);
+        toast.show(messages.archived(task), {
+          durationMs: TOAST_MS,
+          action: {
+            label: 'Cofnij',
+            onClick: () => {
+              toast.hide();
+              restore(task);
+            },
+          },
+        });
         changed();
       })
       .catch(() => setError(messages.actionFailed));
   };
 
   const restore = (task: AdminTask) => {
-    setArchived(null);
     api
       .updateTask(task.id, { archived: false })
       .then(changed)
@@ -250,21 +257,6 @@ export function TaskCatalog({ onChanged }: TaskCatalogProps) {
         </div>
       )}
 
-      {archived && (
-        <div
-          role="status"
-          className="fixed inset-x-4 bottom-4 z-20 mx-auto flex max-w-md items-center justify-between gap-3 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg"
-        >
-          <span>Zarchiwizowano zadanie „{archived.title}”.</span>
-          <button
-            type="button"
-            onClick={() => restore(archived)}
-            className="rounded-md px-2 py-1 font-semibold text-indigo-200 hover:bg-slate-800"
-          >
-            Cofnij
-          </button>
-        </div>
-      )}
 
       {form !== null && (
         <TaskForm
@@ -273,6 +265,7 @@ export function TaskCatalog({ onChanged }: TaskCatalogProps) {
           onCancel={() => setForm(null)}
           onSaved={() => {
             setForm(null);
+            toast.show(messages.saved);
             changed();
           }}
         />
