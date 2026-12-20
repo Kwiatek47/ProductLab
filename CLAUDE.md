@@ -47,7 +47,7 @@ CI/CD: `.github/workflows/ci-cd.yml`, described in `docs/architecture.md`.
 
 ## Conventions
 
-- Code, identifiers, comments, commit messages and all documentation are in English. Write documentation in plain English with short sentences.
+- Code, identifiers, comments, commit messages and all documentation are in English. Write documentation in plain English with short sentences. The only exception is `docs/defense/` (course defense materials), which is in Polish (decided 2026-12-20).
 - TypeScript runs in `strict` mode. Do not use `any`.
 - Commit messages follow Conventional Commits, for example `feat(api): add session gateway`.
 - Rules for `apps/web` and `apps/api` are in `.claude/rules/`. They load automatically when you work with files in those folders.

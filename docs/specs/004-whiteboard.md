@@ -1,6 +1,6 @@
 # 004: Whiteboard
 
-- Status: `approved`
+- Status: `implemented`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F4
 - Requirements from [requirements.md](../requirements.md): FR6, FR12 (board part), NFR5, NFR12
