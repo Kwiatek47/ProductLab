@@ -248,7 +248,7 @@ Evaluation (spec 007/R1 to R6, R9, R10):
 
 Library: Socket.IO. NestJS supports it directly. Reconnection and delivery acknowledgements are built in.
 
-- The connection uses the same login cookie as REST. There is no separate login. Without a valid login session the server refuses the handshake: the client gets `connect_error` with `data: { code: "UNAUTHORIZED", message: "Login required" }`.
+- The connection uses the same login cookie as REST. There is no separate login. Without a valid login session the server refuses the handshake: the client gets `connect_error` with `data: { code: "UNAUTHORIZED", message: "Login required" }`. If the login check itself fails (for example Redis is down), the client gets `connect_error` with `data: { code: "INTERNAL_ERROR", message: "Internal server error" }`. The server logs the cause.
 - Logout, or a new login with the same cookie, closes the open connections of that login session. The client gets `disconnect` with the reason `io server disconnect`.
 - Every client event gets an acknowledgement: `{ ok: true, data? }` or `{ ok: false, error: { code, message } }`.
 - Payloads are validated with the same rules as REST.
@@ -317,7 +317,7 @@ Full session state (spec 005/R1): the session summary of `POST /api/sessions`, p
 
 ### Error codes
 
-Used in acknowledgements `{ ok: false, error: { code, message } }`. `UNAUTHORIZED` is the exception: it appears only as the `data` of `connect_error`.
+Used in acknowledgements `{ ok: false, error: { code, message } }`. `UNAUTHORIZED` is the exception: it appears only as the `data` of `connect_error`. `INTERNAL_ERROR` can also appear there when the login check fails.
 
 | Code | When |
 |---|---|
@@ -327,7 +327,7 @@ Used in acknowledgements `{ ok: false, error: { code, message } }`. `UNAUTHORIZE
 | `INVALID_STATE` | The event is not allowed in the current status or phase, for example a second `session:start`. |
 | `STALE_BOARD_VERSION` | `board:update` with a version that is not the next one. The client reloads the state. |
 | `VOICE_FAILED` | Speech to text failed or returned no text. |
-| `INTERNAL_ERROR` | Unexpected server error. The server logs it. |
+| `INTERNAL_ERROR` | Unexpected server error. The server logs it. Also the `connect_error` data when the login check at the handshake fails. |
 
 ## Course grading coverage
 
@@ -336,8 +336,8 @@ Used in acknowledgements `{ ok: false, error: { code, message } }`. `UNAUTHORIZE
 | GET, POST, PUT, DELETE | 3 | Account, tasks, sessions. `PUT /api/users/me`, `PUT /api/tasks/:id`, `PUT /api/users/:id/role`. |
 | HTTP codes | 3 | 11 codes, see "HTTP codes" |
 | Authentication and authorization | 3 | Login cookie, `ADMIN` role, access only to own sessions |
-| Protection against basic attacks | 3 | Input validation, Prisma parameterized queries, `httpOnly` cookie, rate limit |
+| Protection against basic attacks | 3 | Input validation, Prisma parameterized queries, `httpOnly` cookie, rate limit, security headers and Content-Security-Policy in nginx (`apps/web/security-headers.conf`), `apps/api/test/security.e2e-spec.ts` |
 | Caching | 3 | `GET /api/modes`, `GET /api/tasks`, `GET /api/tasks/available`, `GET /api/progress` |
 | Dynamic updates without page reload | 2 | WebSocket API |
-| User feedback | 2 | One error format, `agent:thinking`, `timer:warning`, `session:status` |
+| User feedback | 2 | One error format, `agent:thinking`, `timer:warning`, `session:status`, success messages after profile save, task save, role change, session delete and account delete |
 | View update after data changes | 3 | Server events update the session screen. Status changes update history and result views. |

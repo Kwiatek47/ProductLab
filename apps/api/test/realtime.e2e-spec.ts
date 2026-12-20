@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { io, Socket } from 'socket.io-client';
 import request from 'supertest';
 import { App } from 'supertest/types';
+import { AuthService } from '../src/auth/auth.service';
 import { createTestApp } from './test-app';
 
 describe('WebSocket login check (real PostgreSQL and Redis)', () => {
@@ -67,6 +68,22 @@ describe('WebSocket login check (real PostgreSQL and Redis)', () => {
     const error = await refused(connect('productlab_session=unknown'));
 
     expect(error.data).toEqual({ code: 'UNAUTHORIZED', message: 'Login required' });
+  });
+
+  it('refuses a connection with a generic error when the login check fails, without the internal message', async () => {
+    const cookie = await registeredCookie();
+    const spy = jest
+      .spyOn(app.get(AuthService), 'authenticate')
+      .mockRejectedValueOnce(new Error('Redis connection to 10.0.0.7:6379 failed'));
+
+    try {
+      const error = await refused(connect(cookie));
+
+      expect(error.message).toBe('Internal server error');
+      expect(error.data).toEqual({ code: 'INTERNAL_ERROR', message: 'Internal server error' });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('accepts a connection with a valid login cookie', async () => {

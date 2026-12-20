@@ -61,6 +61,7 @@ export interface VoiceState {
 export type LiveSessionView = SessionState & VoiceState;
 
 const unauthorized = { code: 'UNAUTHORIZED', message: 'Login required' } as const;
+const internalError = { code: 'INTERNAL_ERROR', message: 'Internal server error' } as const;
 /** The same limit as a typed message (spec 005/R3). */
 const MAX_MESSAGE_LENGTH = 2000;
 
@@ -103,7 +104,11 @@ export class RealtimeGateway
           (socket.data as SocketData).auth = auth;
           next();
         })
-        .catch((error: unknown) => next(error instanceof Error ? error : new Error(String(error))));
+        .catch((error: unknown) => {
+          // The client gets only a generic error, never the internal message.
+          this.logger.error(error instanceof Error ? error.stack : String(error));
+          next(Object.assign(new Error(internalError.message), { data: internalError }));
+        });
     });
 
     this.loginSessionEvents.onEnded((loginSessionId) => {
