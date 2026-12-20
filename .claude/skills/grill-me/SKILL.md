@@ -1,13 +1,13 @@
 ---
 name: grill-me
-description: Interview the user about a loose idea, in rounds, until every decision is settled. Stateless, writes no files. Run only when the user types /grill-me.
+description: Interviews the user about a loose idea, in rounds, until every decision is settled. Stateless. Writes no files. Runs only when the user types /grill-me.
 disable-model-invocation: true
 argument-hint: "[idea to grill]"
 ---
 
 # grill-me
 
-Interview the user about the idea in `$ARGUMENTS` (or the idea they just described) until they can commit to it. The human-facing description of this skill is in [about.md](about.md).
+Interview the user about the idea in `$ARGUMENTS` (or the idea they just described) until they can commit to it.
 
 ## Rules
 

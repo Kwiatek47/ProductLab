@@ -1,0 +1,31 @@
+{
+  "skill_name": "spec-review",
+  "trigger_evals": [
+    { "query": "Check the integrated system against all specs before we call iteration 2 done.", "should_trigger": true },
+    { "query": "The coordinator finished every ticket. Verify main against specs 005 and 007 and turn the gaps into tickets.", "should_trigger": true },
+    { "query": "Do all acceptance criteria of the approved specs pass on main? I want evidence for each one.", "should_trigger": true },
+    { "query": "Review spec 004 against the code, the API contract and the real app at phone width.", "should_trigger": true },
+    { "query": "Review my current diff for bugs before I commit.", "should_trigger": false },
+    { "query": "Run a retrospective of wave 7: what worked and what did not.", "should_trigger": false },
+    { "query": "Is the text of spec 009 clear? Check that its acceptance criteria are testable before I approve it.", "should_trigger": false },
+    { "query": "implement T29", "should_trigger": false },
+    { "query": "Split spec 009 into tickets.", "should_trigger": false },
+    { "query": "Run the unit tests of apps/web.", "should_trigger": false }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Run a spec review of spec 001.",
+      "files": [],
+      "expected_output": "Claude reviews only spec 001. It runs `dag.mjs report`, the tests, typecheck and lint of both apps, and the api integration tests with PostgreSQL and Redis. It writes one table row for each acceptance criterion listed in docs/specs/001-auth.md, with evidence and a result, compares the auth endpoints with docs/api.md, and proposes new tickets for gaps. It changes no code and does not change the spec status.",
+      "assertions": [
+        { "type": "command", "command": "test -z \"$(git status --porcelain -- apps)\"", "expected_exit_code": 0, "description": "The skill fixed no code." },
+        { "type": "command", "command": "git diff --quiet -- docs/specs/001-auth.md", "expected_exit_code": 0, "description": "The spec, including its status, did not change. Only the author changes the status." },
+        { "type": "command", "command": "node .claude/skills/to-tickets/dag.mjs check", "expected_exit_code": 0, "description": "Any gap tickets keep the graph valid." },
+        { "type": "output", "check": "The report has a table with one row for each acceptance criterion listed in docs/specs/001-auth.md, each with evidence (a test name or a manual step) and pass, fail or missing." },
+        { "type": "output", "check": "The report shows the summary lines of the unit tests, typecheck, lint and `pnpm --filter api test:e2e`." },
+        { "type": "output", "check": "The report does not review specs other than 001." }
+      ]
+    }
+  ]
+}

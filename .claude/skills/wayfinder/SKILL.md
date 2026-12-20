@@ -1,6 +1,6 @@
 ---
 name: wayfinder
-description: Stage 00 of the delivery workflow. Charts a large effort (the whole system, an iteration, a big feature) as a map of decision areas before grilling and specs. Writes docs/plans/map.md. Use at the start of a big effort or when a spec grows too large for one session.
+description: Charts a large effort (the whole system, an iteration, a big feature) as a map of decision areas before grilling and specs. Writes docs/plans/map.md. Use at the start of a big effort or when a spec grows too large for one session. (Stage 00 of the delivery workflow.)
 argument-hint: "[effort to chart]"
 ---
 

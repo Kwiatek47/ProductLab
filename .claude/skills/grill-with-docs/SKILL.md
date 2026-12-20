@@ -22,7 +22,10 @@ The same interview as `/grill-me`, but stateful: it reads the docs and the code 
 2. Use the AskUserQuestion tool when it is available: up to 4 questions per call, the recommended option first with "(Recommended)" in its label. Each option says in one line what it changes. If the frontier has more than 4 questions, make several calls in the same round.
 3. Each question stands on its own. Name the doc or design element it comes from.
 4. After each round, restate the answers as decisions in one short list.
-5. Follow the `/grill-me` rules for passivity, size, ungrillable questions and scope changes ([grill-me](../grill-me/SKILL.md), rules 5 to 8).
+5. **The author owns the scope.** Accept pushback and scope changes. "I don't know" is a valid answer. Do not press for a guess.
+6. **Park ungrillable questions.** Some questions need something to react to, for example layout or how an interaction feels. Do not rephrase them. Name the question as ungrillable, suggest a throwaway prototype, and move on.
+7. **Watch for passivity.** If the author accepts a whole round without changing anything, say so once and ask which answer they are least sure about.
+8. **Watch the size.** If the number of open questions grows from round to round, stop and propose splitting the area into smaller pieces.
 
 ## Recording decisions
 

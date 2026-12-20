@@ -91,6 +91,8 @@ function validate(tickets) {
           errors.push(`${t.id}: wave ${t.wave} comes before wave ${dep.wave} of its dependency ${d}`);
         else if (Number(dep.wave) === Number(t.wave) && dep.group === t.group)
           errors.push(`${t.id}: depends on ${d} in the same group ${t.group}; a group runs in parallel, so use a later group`);
+        else if (Number(dep.wave) === Number(t.wave) && dep.group > t.group)
+          errors.push(`${t.id}: group ${t.group} comes before group ${dep.group} of its dependency ${d} in wave ${t.wave}; inside one wave a dependency must sit in an earlier group`);
       }
     }
     for (const s of t.specs) if (specStatus(s) === 'missing') errors.push(`${t.id}: spec ${s} not found in docs/specs/`);

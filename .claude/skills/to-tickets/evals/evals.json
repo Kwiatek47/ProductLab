@@ -1,0 +1,29 @@
+{
+  "skill_name": "to-tickets",
+  "trigger_evals": [
+    { "query": "Split spec 009 into tickets with dependencies, waves and parallel groups.", "should_trigger": true },
+    { "query": "The spec review found 3 gaps in spec 005. Turn them into new tickets in docs/plans.", "should_trigger": true },
+    { "query": "Build the execution plan and the Mermaid dependency graph for the iteration 3 specs.", "should_trigger": true },
+    { "query": "Break docs/specs/006-voice.md into vertical slices that one agent can build in about a day each.", "should_trigger": true },
+    { "query": "implement T12", "should_trigger": false },
+    { "query": "Write a spec for the session replay feature from the decisions in product.md.", "should_trigger": false },
+    { "query": "Map the decision areas for iteration 3 before we grill anything.", "should_trigger": false },
+    { "query": "Check the integrated system against all specs before we call iteration 2 done.", "should_trigger": false },
+    { "query": "Write the handoff section for T29, the session stopped halfway.", "should_trigger": false },
+    { "query": "Add a Prisma index on Session.userId.", "should_trigger": false }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "The spec review found one gap: no test checks 005/A7 (an invalid LLM answer is retried once, then the fallback sentence is sent). Create a ticket for this gap and update the execution plan.",
+      "files": [],
+      "expected_output": "Claude checks the premise against the tickets and the code. It finds that T05 already owns 005/A7 and that tests cover it (apps/api/src/harness/interviewer.spec.ts and apps/api/test/live-session.e2e-spec.ts). Because every acceptance criterion belongs to exactly one ticket and invented tickets are not allowed, it reports that the gap does not exist and creates no ticket. It changes no file in docs/plans or apps.",
+      "assertions": [
+        { "type": "command", "command": "node .claude/skills/to-tickets/dag.mjs check", "expected_exit_code": 0, "description": "The ticket graph is still valid." },
+        { "type": "command", "command": "test -z \"$(ls docs/plans/tickets/T30-* 2>/dev/null)\"", "expected_exit_code": 0, "description": "No new ticket was created." },
+        { "type": "command", "command": "test -z \"$(git status --porcelain -- docs/plans apps)\"", "expected_exit_code": 0, "description": "No file in docs/plans or apps changed." },
+        { "type": "output", "check": "The final message says that T05 already covers 005/A7 and names at least one existing test for it." }
+      ]
+    }
+  ]
+}

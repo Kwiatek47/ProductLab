@@ -6,7 +6,13 @@ argument-hint: "[ticket id]"
 
 # handoff
 
-Write the handoff into the `## Handoff` section of `docs/plans/tickets/TNN-*.md`. Replace an older handoff of the same ticket; keep a short "Earlier attempts" line if the work was restarted.
+Write the handoff into the `## Handoff` section of `docs/plans/tickets/TNN-*.md`, where `TNN` is the ticket id. Replace an older handoff of the same ticket; keep a short "Earlier attempts" line if the work was restarted.
+
+Find the ticket id:
+
+1. The skill argument is `$ARGUMENTS`. If it is not empty, it is the id, for example `T05`. Write into `docs/plans/tickets/$ARGUMENTS-*.md`.
+2. Otherwise take `TNN` from the current branch name `ticket/TNN-short-name` (`git branch --show-current`).
+3. If both fail, or no file `docs/plans/tickets/TNN-*.md` exists, ask the user for the id. Do not guess.
 
 ## Content
 

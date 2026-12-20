@@ -1,6 +1,6 @@
 ---
 name: retro
-description: Stage 06 of the delivery workflow. Runs a retrospective after a wave, an iteration or /spec-review - what worked, what did not, and concrete proposals to improve the workflow, skills and rules. Proposals only; it edits no instruction files. Use when the author asks for a retro or after a spec review.
+description: Runs a retrospective after a wave, an iteration or /spec-review - what worked, what did not, and concrete proposals to improve the workflow, skills and rules. Proposals only; it edits no instruction files. Use when the author asks for a retro or after a spec review. (Stage 06 of the delivery workflow.)
 argument-hint: "[wave, iteration, or period]"
 ---
 
@@ -10,7 +10,7 @@ argument-hint: "[wave, iteration, or period]"
 
 1. `docs/plans/execution-plan.md` and the handoffs of the tickets in `$ARGUMENTS`.
 2. The latest `/spec-review` report, if there is one in this conversation.
-3. `git log` for the period: reverts, fix-up commits, long-running branches.
+3. The commits of the period: `git log --oneline --since=<period start>`, for example `--since=2026-11-24`. Count the subjects that start with `fix` and with `Revert`. Name the branches that are still not merged (`git branch --no-merged main`).
 4. Corrections the author gave during the period, if they are in this conversation.
 
 ## Report
