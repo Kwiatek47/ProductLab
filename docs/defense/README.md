@@ -4,6 +4,7 @@ Ten folder jest po polsku, bo obrona jest po polsku (wyjątek od reguły języka
 
 | Plik | Do czego |
 |---|---|
+| [project-explained.md](project-explained.md) | Projekt w 10 minut: diagramy, technologie, plan nauki |
 | [audit.md](audit.md) | Każde kryterium oceny z dowodem w kodzie, poprawki przed obroną, wyniki testów, ryzyka |
 | [demo.md](demo.md) | Przygotowanie, scenariusz demo minuta po minucie, wariant awaryjny |
 | [presentation.md](presentation.md) | 10 slajdów: cel, treść i tekst prezentera |
