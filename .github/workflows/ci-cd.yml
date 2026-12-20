@@ -121,6 +121,9 @@ jobs:
         run: |
           curl --fail --silent --show-error http://localhost:8080/ | grep -q "<title>ProductLab</title>"
           curl --fail --silent --show-error http://localhost:8080/api/health
+          curl --fail --silent --show-error --head http://localhost:8080/ | grep -qi "^content-security-policy:"
+          asset=$(curl --fail --silent http://localhost:8080/ | grep -o '/assets/[^"]*\.js' | head -n 1)
+          curl --fail --silent --show-error --output /dev/null --dump-header - --header "Accept-Encoding: gzip" "http://localhost:8080$asset" | grep -qi "^content-encoding: gzip"
       - name: Show logs on failure
         if: failure()
         run: docker compose logs
