@@ -1,6 +1,6 @@
 ---
 name: to-tickets
-description: Stage 03 of the delivery workflow. Splits specs into vertical-slice tickets with acceptance criteria and dependencies, then builds the dependency graph (Mermaid DAG), implementation waves, parallel groups and the execution plan in docs/plans/. Use after specs exist, or when a review finds gaps that need new tickets.
+description: Splits specs into vertical-slice tickets with acceptance criteria and dependencies, then builds the dependency graph (Mermaid DAG), implementation waves, parallel groups and the execution plan in docs/plans/. Use after specs exist, or when a review finds gaps that need new tickets. (Stage 03 of the delivery workflow.)
 argument-hint: "[spec numbers, or 'all']"
 ---
 
@@ -21,8 +21,13 @@ Run the script from the repository root:
 | Command | What it does |
 |---|---|
 | `node .claude/skills/to-tickets/dag.mjs check` | Unique ids, known dependencies, no cycles, waves and groups after their dependencies, specs exist. Exit code 1 on error. |
-| `node .claude/skills/to-tickets/dag.mjs report` | Status of each ticket, ready list, longest chain, tickets that unblock the most. |
-| `node .claude/skills/to-tickets/dag.mjs sync` | Rewrites the generated blocks in `execution-plan.md`. |
+| `node .claude/skills/to-tickets/dag.mjs report` | Status of each ticket, ready list, longest chain, tickets that unblock the most. The default command. |
+| `node .claude/skills/to-tickets/dag.mjs ready` | Ids of the tickets an agent can start now, one per line. |
+| `node .claude/skills/to-tickets/dag.mjs sync` | Rewrites the generated blocks (graph and table) in `execution-plan.md`. |
+| `node .claude/skills/to-tickets/dag.mjs table` | Prints the ticket table. Changes no file. |
+| `node .claude/skills/to-tickets/dag.mjs mermaid` | Prints the Mermaid graph. Changes no file. |
+
+Every command runs `check` first and stops with exit code 1 on an error. Tests of the script: `node --test .claude/skills/to-tickets/dag.test.mjs`.
 
 ## Steps
 
@@ -43,5 +48,5 @@ Run the script from the repository root:
 - No invented tickets. Every ticket comes from a spec requirement, a foundation need of the tracer bullet, or an open decision that blocks code.
 - A ticket fits one agent session: about 1 day of work, about 15 files at most. Split larger ones.
 - A ticket must be testable on its own once its dependencies are done.
-- A ticket whose spec is not `approved` stays blocked. The script enforces this.
+- A ticket whose spec is not `approved` (or `implemented`) stays blocked. The script shows such a ticket as `Blocked` and leaves it out of `ready`. `check` does not fail on it.
 - Statuses in the header: `todo`, `in-progress`, `in-review`, `done`. The script shows `Ready`, `Blocked` and `HITL` from them.

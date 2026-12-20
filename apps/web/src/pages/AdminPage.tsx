@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import { api, type User } from '../api';
 import { TaskCatalog } from '../admin/TaskCatalog';
 import { UsersSection } from '../admin/UsersSection';
+import { ToastRegion } from '../components/Toast';
+import { useToast } from '../components/use-toast';
 import { initials } from '../initials';
 
 interface AdminPageProps {
@@ -12,13 +14,15 @@ interface AdminPageProps {
 /**
  * Artboard "4. Panel admina" (spec 002/US3, US4): counts of active tasks
  * and users, the task catalog and the users section with role changes.
- * The route is open only to admins (App.tsx).
+ * The route is open only to admins (App.tsx). Both sections share one toast,
+ * so a new message replaces the old one instead of covering it.
  */
 export function AdminPage({ user }: AdminPageProps) {
   const [activeCount, setActiveCount] = useState<number | null>(null);
   const [countVersion, setCountVersion] = useState(0);
   const [userCount, setUserCount] = useState<number | null>(null);
   const showUserCount = useCallback((total: number) => setUserCount(total), []);
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -65,9 +69,10 @@ export function AdminPage({ user }: AdminPageProps) {
             Użytkownicy: {userCount ?? '…'}
           </p>
         </div>
-        <TaskCatalog onChanged={() => setCountVersion((value) => value + 1)} />
-        <UsersSection currentUserId={user.id} onTotal={showUserCount} />
+        <TaskCatalog onChanged={() => setCountVersion((value) => value + 1)} toast={toast} />
+        <UsersSection currentUserId={user.id} onTotal={showUserCount} showToast={toast.show} />
       </main>
+      <ToastRegion toast={toast.toast} onClose={toast.hide} />
     </div>
   );
 }

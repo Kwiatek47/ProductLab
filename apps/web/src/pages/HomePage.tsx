@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { api, type ModesResponse, type User } from '../api';
+import { ToastRegion } from '../components/Toast';
+import { useToast } from '../components/use-toast';
 import { ActiveSessionBanner } from '../home/ActiveSessionBanner';
 import { HistoryTab } from '../home/HistoryTab';
 import { ProgressTab } from '../home/ProgressTab';
@@ -27,10 +29,18 @@ const TABS = [
 ] as const;
 type TabKey = (typeof TABS)[number]['key'];
 
-/** Navigation state that opens a tab, for example `{ tab: 'history' }` after a session delete. */
+/**
+ * Navigation state that opens a tab and shows a success toast, for example
+ * `{ tab: 'history', notice: 'Usunięto sesję.' }` after a session delete (spec 008/R7).
+ */
 export interface HomeLocationState {
   tab?: TabKey;
+  notice?: string;
 }
+
+const messages = {
+  profileSaved: 'Zapisano profil.',
+};
 
 function initialTab(state: unknown): TabKey {
   const tab = (state as HomeLocationState | null)?.tab;
@@ -45,9 +55,19 @@ function initialTab(state: unknown): TabKey {
 export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: HomePageProps) {
   const [profileOpen, setProfileOpen] = useState(false);
   const location = useLocation();
+  const navigate = useNavigate();
   const [tab, setTab] = useState<TabKey>(() => initialTab(location.state));
+  const notice = (location.state as HomeLocationState | null)?.notice;
+  const toast = useToast(notice);
   const [modes, setModes] = useState<ModesResponse | null>(null);
   const [modesFailed, setModesFailed] = useState(false);
+
+  // The toast took the notice: drop it from the history entry, so a reload does not show it again.
+  useEffect(() => {
+    if (!notice) return;
+    const state: HomeLocationState = { tab: (location.state as HomeLocationState).tab };
+    void navigate(location.pathname, { replace: true, state });
+  }, [notice, location.state, location.pathname, navigate]);
 
   useEffect(() => {
     let active = true;
@@ -139,10 +159,12 @@ export function HomePage({ user, onLogout, onUserChange, onAccountDeleted }: Hom
           onSaved={(saved) => {
             setProfileOpen(false);
             onUserChange(saved);
+            toast.show(messages.profileSaved);
           }}
           onDeleted={onAccountDeleted}
         />
       )}
+      <ToastRegion toast={toast.toast} onClose={toast.hide} />
     </div>
   );
 }

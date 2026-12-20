@@ -109,6 +109,9 @@ model Session {
   evaluation        Evaluation?
 
   @@index([userId, status])
+  // The history list sorts by createdAt (session-list.service.ts).
+  @@index([userId, createdAt])
+  @@index([taskId])
 }
 
 /// One phase of a session. `phaseKey` is a phase key from the code definitions.
@@ -141,6 +144,9 @@ model Requirement {
   sessionPhaseId String?
   text           String
   releasedAt     DateTime?
+
+  @@index([sessionId])
+  @@index([sessionPhaseId])
 }
 
 /// Text from the user or the agent (spec 005).

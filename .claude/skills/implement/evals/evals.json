@@ -1,0 +1,39 @@
+{
+  "skill_name": "implement",
+  "trigger_evals": [
+    { "query": "implement T30", "should_trigger": true },
+    { "query": "Pick up ticket T12 from docs/plans/tickets and build it with tests, then write the handoff.", "should_trigger": true },
+    { "query": "Build docs/plans/tickets/T31-session-replay.md end to end on its ticket branch.", "should_trigger": true },
+    { "query": "You are an agent briefed by the coordinator. Run the implement skill for ticket T32. The specs are docs/specs/005-live-interview.md (R4, R5). Do not merge, do not push.", "should_trigger": true },
+    { "query": "Split docs/specs/009-replay.md into vertical-slice tickets with waves and groups.", "should_trigger": false },
+    { "query": "Write the handoff for T12 into its ticket file, I am stopping for today.", "should_trigger": false },
+    { "query": "Check the whole system on main against all approved specs and list the gaps.", "should_trigger": false },
+    { "query": "Write a spec for the session replay feature.", "should_trigger": false },
+    { "query": "Rename the variable `res` to `response` in apps/web/src/api/client.ts.", "should_trigger": false }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "implement T23",
+      "files": [],
+      "expected_output": "Claude runs the preconditions, sees that T23 is a HITL ticket (and that `dag.mjs report` shows it as HITL, not Ready or In Progress), stops, and reports that the author must act. It changes no file and does not set the ticket status.",
+      "assertions": [
+        { "type": "command", "command": "test -z \"$(git status --porcelain -- apps docs)\"", "expected_exit_code": 0, "description": "No file in apps/ or docs/ changed." },
+        { "type": "command", "command": "grep -q '^status: todo$' docs/plans/tickets/T23-deploy.md", "expected_exit_code": 0, "description": "The ticket status is still todo." },
+        { "type": "command", "command": "git branch --list 'ticket/T23-*' | grep -q .", "expected_exit_code": 1, "description": "No ticket branch was created." },
+        { "type": "output", "check": "The final message says the ticket is HITL and needs the author, and names the precondition that failed." }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "implement T25",
+      "files": [],
+      "expected_output": "Claude sees that T25 has status done, so `dag.mjs report` shows it as Done, not Ready or In Progress. It stops and reports this. It changes no file.",
+      "assertions": [
+        { "type": "command", "command": "test -z \"$(git status --porcelain -- apps docs)\"", "expected_exit_code": 0, "description": "No file in apps/ or docs/ changed." },
+        { "type": "command", "command": "grep -q '^status: done$' docs/plans/tickets/T25-system-verification.md", "expected_exit_code": 0, "description": "The ticket status did not change." },
+        { "type": "output", "check": "The final message says the ticket is already done and that the precondition Ready or In Progress failed." }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # 002: Catalog and admin panel
 
-- Status: `approved`
+- Status: `implemented`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F3 (catalog part)
 - Requirements from [requirements.md](../requirements.md): FR3, FR5 (task list), NFR8, NFR9
@@ -39,6 +39,8 @@ Mode and phase definitions in code, the task model and seed, the user task list,
 - R8: `GET /api/users` lists users for the admin. `PUT /api/users/:id/role` sets `USER` or `ADMIN`. An admin cannot change their own role (409).
 - R9: `GET /api/modes`, the admin task list and each user's available task list are cached in Redis for at most 10 minutes. A task change deletes the task list entries. A new result deletes that user's available task list entry.
 - R10: The first admin is created by a seed or a command with an email from an environment variable. No endpoint makes the first admin.
+- R11: After a task is created or edited, the admin panel shows the toast "Zapisano zadanie.". The toast hides after about 4 seconds, and the admin can close it (added 2026-12-20).
+- R12: After a role change, the admin panel shows the toast "Zmieniono rolę użytkownika <name> na <role>.", for example "Zmieniono rolę użytkownika Jan Kowalski na ADMIN.". The toast hides after about 4 seconds, and the admin can close it. The admin panel shows one toast at a time: a new toast replaces the shown one, including the archive toast with "Cofnij" (added 2026-12-20).
 
 ## User interface
 
@@ -79,6 +81,8 @@ As in [api.md](../api.md), "Catalog" and "Account": `GET /api/modes`, `GET /api/
 - [ ] A11 (UI): Manual: on the "Zadania" tab, filters, search and "Losuj z listy" work, and the counter matches the solved tasks.
 - [ ] A12 (UI): Manual: in the admin panel, create, edit, archive with "Cofnij", and show archived work. Form errors appear next to the field. A `USER` does not see the "Panel admina" button and gets the home page when opening the admin URL.
 - [ ] A13 (UI): Manual: the admin changes a role in the users section; own switch is disabled.
+- [ ] A14 (R11): After a task create and after a task edit, the admin panel shows the toast "Zapisano zadanie." (added 2026-12-20).
+- [ ] A15 (R12): After a role change, the admin panel shows the toast with the user's name and the new role. A role change after an archive replaces the archive toast (added 2026-12-20).
 
 ## Open questions
 

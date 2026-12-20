@@ -24,4 +24,10 @@ describe('GET /api/health (real PostgreSQL and Redis)', () => {
 
     expect(response.body).toEqual({ status: 'ok', database: 'up', redis: 'up' });
   });
+
+  it('does not tell the client which framework runs the server', async () => {
+    const response = await request(app.getHttpServer()).get('/api/health').expect(200);
+
+    expect(response.headers['x-powered-by']).toBeUndefined();
+  });
 });

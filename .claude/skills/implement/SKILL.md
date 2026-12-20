@@ -6,7 +6,7 @@ argument-hint: "[ticket id, for example T05]"
 
 # implement
 
-Build one ticket, from understanding to handoff. The ticket and the specs are the source of truth. Do not need any earlier conversation.
+Build one ticket, from understanding to handoff. The ticket and the specs are the source of truth. You do not need any earlier conversation.
 
 ## Preconditions
 
@@ -15,6 +15,8 @@ Stop and report if one fails:
 - `node .claude/skills/to-tickets/dag.mjs report` shows the ticket as `Ready` or `In Progress`.
 - Every spec in the ticket header has status `approved` (CLAUDE.md, "How to work", rule 1).
 - The ticket is `AFK`. A `HITL` ticket needs the author.
+
+If the ticket header says `status: todo`, set it to `status: in-progress` before Step 1.
 
 ## Step 1: Understand
 
@@ -34,6 +36,8 @@ Follow `/tdd`: one behaviour at a time, RED, GREEN, REFACTOR, tests through the 
 ## Step 3: Verify
 
 1. Run the tests, typecheck and lint for every changed app with the commands in `CLAUDE.md`. Keep the output.
+   - If `apps/api` changed and `/implement-spec` started you, do not run `test:e2e`. Agents in parallel share one PostgreSQL and one Redis, so their integration tests break each other. Say in the report that the coordinator runs them after the merge.
+   - If `apps/api` changed and no coordinator started you, run its integration tests. Start the databases with `docker compose up -d postgres redis`. Apply the migrations with `DATABASE_URL=postgresql://productlab:productlab@localhost:5432/productlab pnpm --filter api prisma:deploy`, then run `DATABASE_URL=postgresql://productlab:productlab@localhost:5432/productlab REDIS_URL=redis://localhost:6379 pnpm --filter api test:e2e`.
 2. Tick each acceptance criterion in the ticket only with evidence: a named test or a manual step you ran.
 3. For screens, open the app and use the screen (`/run` skill or the browser). Compare it with the artboards named in the ticket.
 
@@ -48,7 +52,7 @@ Run `/handoff TNN`.
 
 ## Step 6: Integration
 
-1. Commit on the ticket branch. Messages follow Conventional Commits, for example `feat(api): add session gateway`. Do not add AI attribution lines.
-2. Set `status: in-review` in the ticket header.
+1. Set `status: in-review` in the ticket header, so the status change is part of the commit.
+2. Commit on the ticket branch. Messages follow Conventional Commits, for example `feat(api): add session gateway`. Do not add AI attribution lines.
 3. Do not merge, push or open a pull request unless the author or the coordinator asks. The coordinator (`/implement-spec`) integrates.
 4. Report: branch name, acceptance criteria met, verification output summary, open issues.

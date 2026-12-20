@@ -1,5 +1,7 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { api, ApiError, type User } from '../api';
+import { ToastRegion } from '../components/Toast';
+import { useToast } from '../components/use-toast';
 
 type Mode = 'login' | 'register';
 type Field = 'displayName' | 'email' | 'password';
@@ -60,10 +62,19 @@ function errorsFromApi(mode: Mode, error: unknown): Errors {
 
 interface LoginPageProps {
   onLoggedIn: (user: User) => void;
+  /** A success message shown as a toast, for example after an account delete (spec 001/R13). */
+  notice?: string;
+  /** Called once the notice is shown, so the parent can drop it and a later visit does not show it again. */
+  onNoticeShown?: () => void;
 }
 
 /** Artboard "1. Logowanie": tabs Logowanie and Rejestracja (spec 001). */
-export function LoginPage({ onLoggedIn }: LoginPageProps) {
+export function LoginPage({ onLoggedIn, notice, onNoticeShown }: LoginPageProps) {
+  const toast = useToast(notice);
+  // The toast keeps its own copy of the notice, so the parent can drop it now (spec 001/R13).
+  useEffect(() => {
+    if (notice) onNoticeShown?.();
+  }, [notice, onNoticeShown]);
   const [mode, setMode] = useState<Mode>('login');
   const [values, setValues] = useState<Values>({ displayName: '', email: '', password: '' });
   const [errors, setErrors] = useState<Errors>({});
@@ -165,6 +176,7 @@ export function LoginPage({ onLoggedIn }: LoginPageProps) {
           </form>
         </div>
       </div>
+      <ToastRegion toast={toast.toast} onClose={toast.hide} />
     </main>
   );
 }

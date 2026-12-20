@@ -1,6 +1,6 @@
 # 008: History and progress
 
-- Status: `approved`
+- Status: `implemented`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F8
 - Requirements from [requirements.md](../requirements.md): FR13, FR14, NFR1, NFR12
@@ -32,6 +32,7 @@ Session history list, session details, session delete, progress statistics and v
 - R4: `GET /api/progress` returns: number of sessions (`COMPLETED` only), average overall score, solved tasks and number of active tasks, the change between the first and the last overall score, and per criterion the list of scores by date.
 - R5: `GET /api/progress` is cached per user in Redis for at most 10 minutes and deleted when the user gets a new result or deletes a session.
 - R6: A session of another user returns 404 on every endpoint.
+- R7: After a session delete from the details page, the home page opens on the "Historia" tab and shows the toast "Usunięto sesję.". The toast hides after about 4 seconds, and the user can close it. A reload or Back does not show it again (added 2026-12-20).
 
 ## User interface
 
@@ -65,6 +66,7 @@ Artboard "2. Strona główna":
 - [ ] A8 (UI, iteration 2): Manual: the progress tab shows the tiles and the criteria chart, matching the API values.
 - [ ] A9 (NFR12): Manual: history, details and progress work at 360 px width.
 - [ ] A10 (NFR1): The list and progress endpoints answer in under 300 ms at p95 with 50 sessions of one user (local measurement).
+- [ ] A11 (R7): After a session delete, the "Historia" tab shows the toast "Usunięto sesję.". The navigation state no longer holds the notice, so the toast does not show again (added 2026-12-20).
 
 ## Open questions
 

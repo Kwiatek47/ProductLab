@@ -43,7 +43,12 @@ const completed: SessionDetails = {
 
 function HomeProbe() {
   const location = useLocation();
-  return <p>Strona główna {(location.state as { tab?: string } | null)?.tab ?? ''}</p>;
+  const state = location.state as { tab?: string; notice?: string } | null;
+  return (
+    <p>
+      Strona główna {state?.tab ?? ''} {state?.notice ?? ''}
+    </p>
+  );
 }
 
 function renderDetails() {
@@ -105,6 +110,24 @@ describe('Session details (spec 008/R2, "Zobacz rozmowę i tablice")', () => {
     expect(screen.getByRole('link', { name: 'Wróć do wyniku' })).toHaveAttribute('href', '/sessions/session-1');
   });
 
+  it('shows HTML in a message and in the task title as plain text, so no element is created (XSS)', async () => {
+    const attack = '<img src=x onerror=alert(1)>';
+    stubFetch({
+      [DETAILS_URL]: () =>
+        jsonResponse(200, {
+          ...completed,
+          task: { ...completed.task, title: attack },
+          messages: [{ id: 'm1', role: 'USER', source: 'TEXT', text: attack, createdAt: '2026-11-24T10:01:00.000Z' }],
+        }),
+    });
+    renderDetails();
+
+    const conversation = await screen.findByRole('region', { name: 'Rozmowa' });
+    expect(within(conversation).getByRole('listitem')).toHaveTextContent(`Ty: ${attack}`);
+    expect(screen.getByText(`3. ${attack}`)).toBeInTheDocument();
+    expect(document.querySelector('img')).toBeNull();
+  });
+
   it('says that the session does not exist for a 404', async () => {
     stubFetch({ [DETAILS_URL]: () => jsonResponse(404, { statusCode: 404, error: 'Not Found', message: 'Session not found' }) });
     renderDetails();
@@ -125,7 +148,7 @@ describe('Session details (spec 008/R2, "Zobacz rozmowę i tablice")', () => {
     expect(fetch).not.toHaveBeenCalledWith('/api/sessions/session-1', expect.objectContaining({ method: 'DELETE' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Tak, usuń sesję' }));
 
-    expect(await screen.findByText('Strona główna history')).toBeInTheDocument();
+    expect(await screen.findByText('Strona główna history Usunięto sesję.')).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/sessions/session-1', expect.objectContaining({ method: 'DELETE' }));
   });
 

@@ -1,6 +1,6 @@
 ---
 name: to-spec
-description: Stage 02 of the delivery workflow. Writes or updates one feature spec in docs/specs/ from decisions already recorded in the docs and the UI design. Use when a decision area is settled and its feature needs a spec, or when the author asks for a spec.
+description: Writes or updates one feature spec in docs/specs/ from decisions already recorded in the docs and the UI design. Use when a decision area is settled and its feature needs a spec, or when the author asks for a spec. (Stage 02 of the delivery workflow.)
 argument-hint: "[feature, for example 001-auth or 'session history']"
 ---
 

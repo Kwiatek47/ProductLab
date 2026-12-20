@@ -24,7 +24,7 @@ Current skills:
 
 | Skill | Stage | Role | Who starts it |
 |---|---|---|---|
-| `/grill-me` | | An interview in rounds that turns a loose idea into decisions. Writes no files. | User only |
+| `/grill-me` | | An interview in rounds that turns a loose idea into decisions. Writes no files. Based on the grill-me page on aihero.dev. | User only |
 | `/wayfinder` | 00 | Map of decision areas for a large effort. Writes `docs/plans/map.md`. | User or Claude |
 | `/grill-with-docs` | 01 | Interview about one area, checked against docs and code. Records decisions in the docs. | User only |
 | `/to-spec` | 02 | One feature spec in `docs/specs/`. | User or Claude |
@@ -59,17 +59,24 @@ Add the next skill when the same procedure repeats for the third time. Examples:
 
    ```markdown
    ---
+   name: <folder-name>
    description: What the skill does and when to use it. Claude picks the skill based on this text.
    ---
 
    Steps of the procedure, in the imperative.
    ```
 
+   Write the description in the third person (Writes..., Checks...). Say what the skill does and when to use it.
+
 3. For a procedure with side effects (deploy, migration on a shared database), add `disable-model-invocation: true`. Then only the user can start the skill.
 4. Keep `SKILL.md` under 500 lines. Put longer material in separate files in the same folder and link them from `SKILL.md`.
 5. Check with `/skills` that the skill is visible.
 
 Do not put loose files directly in `.claude/skills/`. The documentation describes only the "one folder per skill" layout.
+
+## How to test a skill
+
+Some skills have `evals/evals.json` (the format of the anthropics skill-creator): `implement`, `to-tickets` and `spec-review`. `trigger_evals` lists queries with `should_trigger`. For a trigger check, run each query in a fresh session from the repository root, for example `claude -p "implement T30" --output-format stream-json --verbose --max-turns 1 | grep -c '"skill":"implement"'`. The check passes when every `should_trigger: true` query calls the skill (count above 0) and no `should_trigger: false` query calls it. `evals` lists realistic tasks: run the `prompt` in a fresh session in a throwaway worktree, then run each `command` assertion and compare its exit code with `expected_exit_code`; a person checks each `output` assertion against the final message. `dag.mjs` has its own tests: `node --test .claude/skills/to-tickets/dag.test.mjs`.
 
 ## How to add a rule
 

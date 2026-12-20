@@ -2,7 +2,7 @@
 id: T24
 title: Trial of 10 sessions with real AI
 type: HITL
-status: in-review
+status: done
 iteration: 2
 wave: 4
 group: W4-B

@@ -1,6 +1,6 @@
 # 001: Account and login
 
-- Status: `approved`
+- Status: `implemented`
 - Date: 2026-11-24
 - Features from [product.md](../product.md): F1
 - Requirements from [requirements.md](../requirements.md): FR1, FR2, NFR7, NFR8, NFR9, NFR10, NFR11, NFR12
@@ -41,6 +41,7 @@ Register, log in, log out, current user, login protection of the API, profile ed
 - R10: Login allows 5 attempts per minute per IP address (decided 2026-11-24). The 6th attempt in the same minute gets 429. The IP address is the client address that `web` (nginx) puts in `X-Forwarded-For`. The API trusts only the address added by `web`, not a value the client sends itself.
 - R11: New users get the role `USER` and the default language `PL`.
 - R12: The only user with the role `ADMIN` cannot delete their account. The API returns 409. First another user must get the `ADMIN` role (decided 2026-11-24).
+- R13: After a successful profile save, the home page shows a short success message "Zapisano profil.". After an account delete, the login page shows "Konto zostało usunięte.". Each message is a toast: it hides after about 4 seconds, and the user can close it. Each message shows once: a later visit to the login page, for example with the browser Back button, does not show it again (added 2026-12-20).
 
 ## User interface
 
@@ -87,6 +88,8 @@ As in [api.md](../api.md), "Account": `POST /api/auth/register`, `POST /api/auth
 - [ ] A14 (NFR12): Manual: login, registration and the profile dialog work at 360 px width without horizontal scrolling.
 - [ ] A15 (R4): After login the Redis login session has a lifetime of 7 days. An authenticated request made later resets it to 7 days. With a fake clock, a login session with no request for 7 days returns 401.
 - [ ] A16 (R12): `DELETE /api/users/me` by the only admin returns 409, and the user still exists. After another user gets the `ADMIN` role, the same request returns 204.
+- [ ] A17 (R13): After a profile save, the home page shows the toast "Zapisano profil." (added 2026-12-20).
+- [ ] A18 (R13): After an account delete, the login page shows the toast "Konto zostało usunięte.". After Back opens the login page again, the toast does not show (added 2026-12-20).
 
 ## Open questions
 

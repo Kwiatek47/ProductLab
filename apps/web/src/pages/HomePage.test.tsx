@@ -1,7 +1,9 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, vi } from 'vitest';
 import { postedBody, renderHome, stubHome, twoModes } from '../home/home-test-helpers';
 import { jsonResponse, testUser } from '../test-helpers';
+import { HomePage } from './HomePage';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -27,6 +29,65 @@ describe('HomePage header', () => {
 
     await screen.findByText('1. Skracacz linków');
     expect(screen.queryByRole('link', { name: 'Panel admina' })).not.toBeInTheDocument();
+  });
+});
+
+describe('HomePage success messages', () => {
+  /** The toast with this text: the page has other status regions, for example the active session banner. */
+  async function toast(text: string): Promise<HTMLElement> {
+    return (await screen.findByText(text)).closest('[role="status"]') as HTMLElement;
+  }
+
+  it('shows "Zapisano profil." after the profile dialog saves (spec 001/R13)', async () => {
+    stubHome({ 'PUT /api/users/me': () => jsonResponse(200, { ...testUser, displayName: 'Jan Kowalski' }) });
+    renderHome();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Profil: Anna Nowak' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Profil' })).getByRole('button', { name: 'Zapisz' }));
+
+    expect(await toast('Zapisano profil.')).toHaveAttribute('aria-live', 'polite');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('opens "Historia" and shows the notice from the navigation state after a session delete (spec 008/R7)', async () => {
+    stubHome();
+    renderHome(testUser, { tab: 'history', notice: 'Usunięto sesję.' });
+
+    expect(await toast('Usunięto sesję.')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Historia' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('drops the notice from the navigation state, so a reload or Back does not show it again', async () => {
+    stubHome();
+    let state: unknown;
+    function StateProbe() {
+      state = useLocation().state;
+      return null;
+    }
+    const page = (initial: unknown) => (
+      <MemoryRouter initialEntries={[{ pathname: '/', state: initial }]}>
+        <StateProbe />
+        <HomePage user={testUser} onLogout={() => Promise.resolve()} onUserChange={() => undefined} onAccountDeleted={() => undefined} />
+      </MemoryRouter>
+    );
+    const { unmount } = render(page({ tab: 'history', notice: 'Usunięto sesję.' }));
+    expect(await toast('Usunięto sesję.')).toBeInTheDocument();
+
+    await vi.waitFor(() => expect(state).toEqual({ tab: 'history' }));
+    unmount();
+    render(page(state));
+
+    expect(await screen.findByRole('tab', { name: 'Historia' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByText('Usunięto sesję.')).not.toBeInTheDocument();
+  });
+
+  it('hides the notice with its close button', async () => {
+    stubHome();
+    renderHome(testUser, { tab: 'history', notice: 'Usunięto sesję.' });
+
+    fireEvent.click(within(await toast('Usunięto sesję.')).getByRole('button', { name: 'Zamknij komunikat' }));
+
+    expect(screen.queryByText('Usunięto sesję.')).not.toBeInTheDocument();
   });
 });
 

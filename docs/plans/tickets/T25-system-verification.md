@@ -2,7 +2,7 @@
 id: T25
 title: Final system verification
 type: AFK
-status: in-review
+status: done
 iteration: 2
 wave: 6
 group: W6-A
@@ -33,7 +33,7 @@ The integrated system on `main` meets every spec. Gaps become new tickets.
 - [x] `008/A10`: List and progress endpoints answer under 300 ms at p95 with 50 sessions of one user (local measurement).
 - [x] V1: The `/spec-review` report has a passing row for every acceptance criterion of specs 001 to 008, or a new ticket for each failure.
 - [x] V2: Tests, typecheck and lint pass on `main` for both apps.
-- [ ] V3: The author has seen the report and decides which specs become `implemented`.
+- [x] V3: The author has seen the report and decides which specs become `implemented`.
 
 ## Test boundaries
 
@@ -96,5 +96,5 @@ User stories: every story of every spec has at least one passing criterion. 003/
 On `c5012e8`: api unit 224 of 224, web 248 of 248, api e2e 340 of 340 (own database `productlab_t25`, Redis db 7), typecheck and lint clean for both apps, `dag.mjs check` OK.
 
 ### Open issues
-- V3: the author decides which specs become `implemented`. Proposal: 001, 002, 003, 004, 005, 007 and 008 now; 006 after the microphone check of `006/A7`.
+- V3: decided on 2026-12-20. Specs 001, 002, 003, 004, 005, 007 and 008 are `implemented`. 006 stays `approved` until the microphone check of `006/A7`.
 - A web test failed 2 times in about 64 runs during T27 ("Wróć" deletes the session ...). 8 parallel full runs here passed. Watch it in CI.

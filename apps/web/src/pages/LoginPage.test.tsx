@@ -18,6 +18,18 @@ function errorOf(label: string): string | null {
 }
 
 describe('LoginPage', () => {
+  it('shows a notice as a toast, for example after an account delete (spec 001/R13)', () => {
+    render(<LoginPage onLoggedIn={vi.fn()} notice="Konto zostało usunięte." />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Konto zostało usunięte.');
+  });
+
+  it('shows no toast without a notice', () => {
+    render(<LoginPage onLoggedIn={vi.fn()} />);
+
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
   describe('Logowanie tab', () => {
     it('shows a wrong password error in Polish under the password field', async () => {
       stubFetch({

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type AdminUser, type Page, type Role } from '../api';
+import type { ToastControls } from '../components/use-toast';
 import { initials } from '../initials';
 
 const PAGE_SIZE = 20;
@@ -9,6 +10,7 @@ const messages = {
   loadFailed: 'Nie udało się wczytać użytkowników. Odśwież stronę.',
   changeFailed: 'Nie udało się zmienić roli. Odśwież stronę i spróbuj ponownie.',
   ownRole: 'Nie możesz zmienić własnej roli.',
+  changed: (user: AdminUser) => `Zmieniono rolę użytkownika ${user.displayName} na ${user.role}.`,
 };
 
 interface UsersSectionProps {
@@ -16,13 +18,16 @@ interface UsersSectionProps {
   currentUserId: string;
   /** Called with the number of all users after each load. */
   onTotal: (total: number) => void;
+  /** Shows the one toast of the admin panel. */
+  showToast: ToastControls['show'];
 }
 
 /**
  * Users section of artboard "4. Panel admina" (spec 002/US4): initials,
  * name, email, number of sessions and a USER or ADMIN role switch.
+ * A role change shows a toast (spec 002/R12).
  */
-export function UsersSection({ currentUserId, onTotal }: UsersSectionProps) {
+export function UsersSection({ currentUserId, onTotal, showToast }: UsersSectionProps) {
   const [page, setPage] = useState(1);
   const [list, setList] = useState<Page<AdminUser> | null>(null);
   const [error, setError] = useState('');
@@ -54,6 +59,7 @@ export function UsersSection({ currentUserId, onTotal }: UsersSectionProps) {
           current && { ...current, items: current.items.map((item) => (item.id === changed.id ? changed : item)) },
         );
         setError('');
+        showToast(messages.changed(changed));
       })
       .catch(() => setError(messages.changeFailed))
       .finally(() => setPendingId(null));

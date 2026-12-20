@@ -1,8 +1,9 @@
-# Claude Code: pliki prywatne
+# Claude Code: private files and agent worktrees
 .claude/settings.local.json
+.claude/worktrees/
 CLAUDE.local.md
 
-# Sekrety
+# Secrets
 .env
 .env.local
 

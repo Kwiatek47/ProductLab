@@ -47,6 +47,7 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Wyloguj' }));
 
     expect(await screen.findByRole('tab', { name: 'Logowanie' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     expect(fetch).toHaveBeenCalledWith('/api/auth/logout', expect.objectContaining({ method: 'POST' }));
   });
 
@@ -212,7 +213,30 @@ describe('App', () => {
 
     expect(await screen.findByRole('tab', { name: 'Logowanie' })).toBeInTheDocument();
     expect(window.location.pathname).toBe('/login');
+    expect(screen.getByRole('status')).toHaveTextContent('Konto zostało usunięte.');
     expect(fetch).toHaveBeenCalledWith('/api/users/me', expect.objectContaining({ method: 'DELETE' }));
+  });
+
+  it('shows "Konto zostało usunięte." only once, not again after Back opens the login page again', async () => {
+    stubFetch({
+      'GET /api/auth/me': () => jsonResponse(200, testUser),
+      'GET /api/modes': modes,
+      'DELETE /api/users/me': () => new Response(null, { status: 204 }),
+    });
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Profil: Anna Nowak' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Usuń konto' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tak, usuń konto' }));
+    expect(await screen.findByText('Konto zostało usunięte.')).toBeInTheDocument();
+
+    act(() => {
+      window.history.pushState(null, '', '/admin');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+    expect(await screen.findByRole('tab', { name: 'Logowanie' })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/login');
+    expect(screen.queryByText('Konto zostało usunięte.')).not.toBeInTheDocument();
   });
 
   it('opens the session screen at /sessions/:id and joins that session', async () => {

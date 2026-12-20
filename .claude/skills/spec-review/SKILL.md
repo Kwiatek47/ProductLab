@@ -1,6 +1,6 @@
 ---
 name: spec-review
-description: Stage 05 of the delivery workflow. Verifies the integrated system against all specs - user stories, acceptance criteria, contracts, tests and full user flows - and turns every gap into a new ticket. Use after /implement-spec finishes, before an iteration is called done, or when the author asks to check the system against the specs.
+description: Verifies the integrated system against all specs - user stories, acceptance criteria, contracts, tests and full user flows - and turns every gap into a new ticket. Use after /implement-spec finishes, before an iteration is called done, or when the author asks to check the system against the specs. (Stage 05 of the delivery workflow.)
 argument-hint: "[spec numbers, or empty for all]"
 ---
 
@@ -8,10 +8,15 @@ argument-hint: "[spec numbers, or empty for all]"
 
 Check the code on `main` against the specs. For bugs in a single diff use `/code-review` instead; this skill checks the whole system.
 
+## Scope
+
+- The skill argument is `$ARGUMENTS`: spec numbers, for example `005 007`. Review only those specs.
+- If it is empty, review every spec in `docs/specs/` with status `approved` or `implemented`. Skip `draft` specs and name them in the report.
+
 ## Steps
 
-1. Run `node .claude/skills/to-tickets/dag.mjs report`. Note tickets that are not done.
-2. Run the full test suite, typecheck and lint for both apps (commands in `CLAUDE.md`). Keep the output.
+1. Run `node .claude/skills/to-tickets/dag.mjs report`. List the `AFK` tickets of the specs in scope that are not `done`, with their status. Show the list to the author and ask whether to review now or wait until they are done. Name the `HITL` tickets that are not done in the report.
+2. Run the full test suite, typecheck and lint for both apps (commands in `CLAUDE.md`). Then start the databases with `docker compose up -d postgres redis` and run the `api` integration tests (`DATABASE_URL=postgresql://productlab:productlab@localhost:5432/productlab REDIS_URL=redis://localhost:6379 pnpm --filter api test:e2e`). Keep the output.
 3. For each spec in scope, build a table with one row per acceptance criterion:
 
    | Criterion | Requirement | Evidence | Result |
